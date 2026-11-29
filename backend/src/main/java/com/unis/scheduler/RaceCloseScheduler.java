@@ -54,11 +54,16 @@ import java.util.UUID;
  *       it opened. Its first award is the first period that ends after that.</li>
  * </ul>
  *
- * <p>Launch day (unis.launch-date, Railway variable UNIS_LAUNCH_DATE, default
- * 2027-01-01): a period that ends before launch day is recorded as a BASELINE
- * without deciding anything, so backstage test activity before launch never
- * crowns a winner (no 2026 Artist of the Year from a few test days). A period
- * that runs across launch day (the week of Dec 29) is decided as normal.
+ * <p>Awards start (unis.awards-start, Railway variable UNIS_AWARDS_START; when
+ * that isn't set, launch day, UNIS_LAUNCH_DATE, default 2027-01-01): a period
+ * that ends before it is recorded as a BASELINE without deciding anything. A
+ * period that runs across it is decided as normal.
+ *
+ * <p>Before launch, set UNIS_AWARDS_START to a past date so winners are
+ * declared while testing. The day before launch, wipe the test awards and
+ * delete UNIS_AWARDS_START so it falls back to launch day again (no 2026
+ * Artist of the Year from test days). It is separate from UNIS_LAUNCH_DATE so
+ * the investor metrics (MetricsService) keep launch day as their start.
  *
  * <p>Runs are logged to cron_executions under the same job names the old
  * crons used (DAILY_AWARDS, WEEKLY_AWARDS, ...), only when a period was
@@ -91,14 +96,14 @@ public class RaceCloseScheduler {
     private final TransactionTemplate tx;
 
     /** No race period ending before this day is decided. See the class note. */
-    @org.springframework.beans.factory.annotation.Value("${unis.launch-date:2027-01-01}")
+    @org.springframework.beans.factory.annotation.Value("${unis.awards-start:${unis.launch-date:2027-01-01}}")
     private String launchDateText;
 
     LocalDate launchDate() {
         try {
             return LocalDate.parse(launchDateText == null ? "" : launchDateText.trim());
         } catch (Exception e) {
-            log.warn("[RaceClose] action=launchDate status=invalid value={} using=2027-01-01", launchDateText);
+            log.warn("[RaceClose] action=awardsStart status=invalid value={} using=2027-01-01", launchDateText);
             return LocalDate.of(2027, 1, 1);
         }
     }
@@ -173,7 +178,7 @@ public class RaceCloseScheduler {
                                 + "VALUES (?, ?, ?, 'BASELINE') ON CONFLICT DO NOTHING",
                             race, interval.getIntervalId(), periodEnd);
                         baselined++;
-                        log.info("[RaceClose] action=prelaunchSkip race={} interval={} periodEnd={} launch={}",
+                        log.info("[RaceClose] action=prelaunchSkip race={} interval={} periodEnd={} awardsStart={}",
                             race, name, periodEnd, launchDay);
                         continue;
                     }
