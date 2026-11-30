@@ -458,10 +458,31 @@ public class UserController {
         }
     }
 
+    // Public: the sign-up's "Back an artist" step calls this before an account
+    // exists. It used to return whole User records (email, gender, birthday and
+    // more for every artist); now it sends only what an artist's public page
+    // already shows: id, name, photo, area and which song to preview.
     @GetMapping("/artists/active")
-    public ResponseEntity<List<User>> getActiveArtists() {
+    public ResponseEntity<List<Map<String, Object>>> getActiveArtists() {
         List<User> artists = userRepository.findByRoleOrderByScoreDesc(User.Role.artist);
-        return ResponseEntity.ok(artists);
+        List<Map<String, Object>> out = new java.util.ArrayList<>(artists.size());
+        for (User a : artists) {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("userId", a.getUserId());
+            m.put("username", a.getUsername());
+            m.put("photoUrl", a.getPhotoUrl());
+            m.put("defaultSongId", a.getDefaultSongId());
+            if (a.getJurisdiction() != null) {
+                Map<String, Object> j = new java.util.LinkedHashMap<>();
+                j.put("jurisdictionId", a.getJurisdiction().getJurisdictionId());
+                j.put("name", a.getJurisdiction().getName());
+                m.put("jurisdiction", j);
+            } else {
+                m.put("jurisdiction", null);
+            }
+            out.add(m);
+        }
+        return ResponseEntity.ok(out);
     }
 
     // CreateAccountWizard photo upload (anonymous allowed — the account doesn't
