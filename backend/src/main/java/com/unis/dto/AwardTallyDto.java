@@ -19,6 +19,10 @@ package com.unis.dto;
  * drift from the source table, need a backfill, and would require a schema
  * migration every time a new voting interval is introduced.
  *
+ * <p>★ Each row also carries its most recent win (latestAwardId,
+ * latestAwardDate, periodLabel, and for songs songId / songTitle /
+ * artworkUrl) for the artist page's foil trophy case.
+ *
  * <p>{@code interval} is lowercased to match the frontend's AWARD_DEFS keys
  * ({@code artist-daily}, {@code song-quarterly}, …). Live interval names are
  * Daily, Weekly, Midterm, Monthly, Quarterly, Annual.
@@ -28,6 +32,16 @@ public class AwardTallyDto {
     private String entity;    // "artist" | "song"
     private String interval;  // "daily" | "weekly" | "midterm" | "monthly" | "quarterly" | "annual"
     private long count;
+
+    // ★ Foil trophy case (Dec 2026): the most recent win in this slot, so the
+    // artist page can show it as a card and open /award/{latestAwardId}.
+    // Null when the lookup fails; the counts still come back.
+    private java.util.UUID latestAwardId;
+    private String latestAwardDate;   // ISO date the period ended
+    private String periodLabel;       // "the week of Nov 23, 2026", same words as the share card
+    private java.util.UUID songId;    // song awards only
+    private String songTitle;
+    private String artworkUrl;
 
     public AwardTallyDto() {
     }
@@ -66,4 +80,22 @@ public class AwardTallyDto {
     public void setCount(long count) {
         this.count = count;
     }
+
+    public java.util.UUID getLatestAwardId() { return latestAwardId; }
+    public void setLatestAwardId(java.util.UUID latestAwardId) { this.latestAwardId = latestAwardId; }
+
+    public String getLatestAwardDate() { return latestAwardDate; }
+    public void setLatestAwardDate(String latestAwardDate) { this.latestAwardDate = latestAwardDate; }
+
+    public String getPeriodLabel() { return periodLabel; }
+    public void setPeriodLabel(String periodLabel) { this.periodLabel = periodLabel; }
+
+    public java.util.UUID getSongId() { return songId; }
+    public void setSongId(java.util.UUID songId) { this.songId = songId; }
+
+    public String getSongTitle() { return songTitle; }
+    public void setSongTitle(String songTitle) { this.songTitle = songTitle; }
+
+    public String getArtworkUrl() { return artworkUrl; }
+    public void setArtworkUrl(String artworkUrl) { this.artworkUrl = artworkUrl; }
 }

@@ -70,7 +70,13 @@ public class AwardCardService {
             "SELECT a.award_id, a.target_type, a.award_date, g.name AS genre, j.name AS jurisdiction, " +
             "  vi.name AS interval_name, s.song_id, s.title AS song_title, s.artwork_url, " +
             "  u.user_id AS artist_id, u.username, u.photo_url, u.date_of_birth, u.email, " +
-            "  u.email_notifications, u.unsubscribe_token " +
+            "  u.email_notifications, u.unsubscribe_token, " +
+            // ★ Foil (Dec 2026): which number this award is in its race, e.g. the
+            //   48th Rap Song of the Week in Uptown Harlem → "№ 048" on the card.
+            "  (SELECT COUNT(*) FROM awards a2 WHERE a2.target_type = a.target_type " +
+            "     AND a2.jurisdiction_id = a.jurisdiction_id AND a2.interval_id = a.interval_id " +
+            "     AND (a2.genre_id = a.genre_id OR (a2.genre_id IS NULL AND a.genre_id IS NULL)) " +
+            "     AND a2.award_date <= a.award_date) AS edition " +
             "FROM awards a " +
             "JOIN jurisdictions j ON j.jurisdiction_id = a.jurisdiction_id " +
             "JOIN voting_intervals vi ON vi.interval_id = a.interval_id " +
@@ -174,6 +180,7 @@ public class AwardCardService {
         String title = jurisdiction + "'s " + (genre.isEmpty() ? "" : genre + " ") + kind + " of the " + unit;
 
         m.put("awardId", awardId);
+        m.put("edition", rs.getLong("edition"));
         m.put("targetType", targetType);
         m.put("interval", interval);
         m.put("unit", unit);
@@ -216,7 +223,8 @@ public class AwardCardService {
                 + "Congrats for representing " + jurisdiction + ".\n\nHear it on Unis: " + pageUrl;
     }
 
-    static String periodLabel(String interval, LocalDate end) {
+    /** "the week of Nov 23, 2026", "November 2026"… Public for the artist page's trophy case. */
+    public static String periodLabel(String interval, LocalDate end) {
         if (end == null) return "";
         LocalDate[] p = RaceClockService.periodContaining(interval, end);
         DateTimeFormatter md = DateTimeFormatter.ofPattern("MMM d", Locale.US);
