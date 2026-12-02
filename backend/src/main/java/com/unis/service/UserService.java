@@ -243,6 +243,7 @@ public class UserService {
             .publicProfile(user.getPublicProfile() != null ? user.getPublicProfile() : true)
             .showVoteHistory(user.getShowVoteHistory() != null ? user.getShowVoteHistory() : false)
             .showOnFanLists(user.getShowOnFanLists() != null ? user.getShowOnFanLists() : true)
+            .announceWins(user.getAnnounceWins() != null ? user.getAnnounceWins() : true)
             .build();
 
         long durationMs = (System.nanoTime() - startNs) / 1_000_000;
@@ -259,7 +260,8 @@ public class UserService {
     }
 
     // -----------------------------------------------------------------------
-    // Preference toggles (AccountSettings). Whitelist of four keys IS the
+    // Preference toggles (AccountSettings, and "Announce my wins" in the artist
+    // dashboard's Settings). Whitelist of five keys IS the
     // security boundary — any other key in the payload is ignored, so a
     // malicious { "role": "admin" } can never reach the entity.
     // -----------------------------------------------------------------------
@@ -286,6 +288,10 @@ public class UserService {
             user.setShowOnFanLists(updates.get("showOnFanLists"));
             changed = true;
         }
+        if (updates.containsKey("announceWins") && updates.get("announceWins") != null) {
+            user.setAnnounceWins(updates.get("announceWins"));
+            changed = true;
+        }
 
         if (changed) {
             userRepository.save(user);
@@ -301,6 +307,7 @@ public class UserService {
             .publicProfile(user.getPublicProfile())
             .showVoteHistory(user.getShowVoteHistory())
             .showOnFanLists(user.getShowOnFanLists())
+            .announceWins(user.getAnnounceWins())
             .build();
     }
 

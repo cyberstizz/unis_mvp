@@ -243,6 +243,13 @@ public class User {
     @Column(name = "show_on_fan_lists", nullable = false)
     private Boolean showOnFanLists = true;
 
+    // "Announce my wins": when off, Unis doesn't post this artist's awards on
+    // its social accounts (SocialDraftService) or list them for posting in
+    // Admin → Announcements. Their award page and winner email still happen.
+    @Builder.Default
+    @Column(name = "announce_wins", nullable = false)
+    private Boolean announceWins = true;
+
     // Per-user token for one-click email unsubscribe (clicked from an email,
     // so it can't rely on a session -- the unguessable token is the auth).
     // updatable=false: it's assigned once at creation and never rotated here.

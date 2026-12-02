@@ -158,5 +158,6 @@ public class ProfileSummaryDto {
         private Boolean publicProfile;
         private Boolean showVoteHistory;
         private Boolean showOnFanLists;
+        private Boolean announceWins;
     }
 }

@@ -14,6 +14,8 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -71,6 +73,9 @@ public class AwardCardService {
             "  vi.name AS interval_name, s.song_id, s.title AS song_title, s.artwork_url, " +
             "  u.user_id AS artist_id, u.username, u.photo_url, u.date_of_birth, u.email, " +
             "  u.email_notifications, u.unsubscribe_token, " +
+            // Social drafts: the winner's "Announce my wins" setting, and what
+            // the drafts job did with this award (SocialDraftService).
+            "  u.announce_wins, a.social_status, a.social_error, a.social_handled_at, " +
             // ★ Foil (Dec 2026): which number this award is in its race, e.g. the
             //   48th Rap Song of the Week in Uptown Harlem → "№ 048" on the card.
             "  (SELECT COUNT(*) FROM awards a2 WHERE a2.target_type = a.target_type " +
@@ -91,11 +96,24 @@ public class AwardCardService {
         return rows.isEmpty() ? Optional.empty() : Optional.of(publicView(rows.get(0)));
     }
 
-    /** Every card for awards whose period ended on this day, biggest award first. */
+    /**
+     * Every card for awards whose period ended on this day, biggest award first
+     * (Admin → Announcements). Includes whether the winner allows announcing
+     * and what the social drafts job did with each one.
+     */
     public List<Map<String, Object>> announcements(LocalDate date) {
-        return jdbc.query(CARD_SQL + "AND a.award_date = ? " +
-                        "ORDER BY vi.duration_days DESC, j.name, g.name, a.target_type",
-                (rs, i) -> publicView(row(rs)), date);
+        return jdbc.query(CARD_SQL + "AND a.award_date = ? " + ORDER,
+                (rs, i) -> adminView(row(rs)), date);
+    }
+
+    private static final String ORDER = "ORDER BY vi.duration_days DESC, j.name, g.name, a.target_type";
+
+    /** The admin view of these awards, in announcement order (SocialDraftService). */
+    public List<Map<String, Object>> adminCards(Collection<UUID> awardIds) {
+        if (awardIds == null || awardIds.isEmpty()) return List.of();
+        String marks = String.join(",", Collections.nCopies(awardIds.size(), "?"));
+        return jdbc.query(CARD_SQL + "AND a.award_id IN (" + marks + ") " + ORDER,
+                (rs, i) -> adminView(row(rs)), awardIds.toArray());
     }
 
     /** Yesterday in Harlem: the day whose winners the morning posts announce. */
@@ -199,6 +217,13 @@ public class AwardCardService {
         m.put("email", rs.getString("email"));
         m.put("emailNotifications", rs.getObject("email_notifications"));
         m.put("unsubscribeToken", rs.getObject("unsubscribe_token"));
+        // Admin-only fields (adminView keeps them, publicView drops them).
+        Object announce = rs.getObject("announce_wins");
+        m.put("announceWins", announce == null || Boolean.TRUE.equals(announce));
+        m.put("socialStatus", rs.getString("social_status"));
+        m.put("socialError", rs.getString("social_error"));
+        Object handled = rs.getObject("social_handled_at");
+        m.put("socialHandledAt", handled == null ? null : handled.toString());
         return m;
     }
 
@@ -208,9 +233,23 @@ public class AwardCardService {
         m.remove("email");
         m.remove("emailNotifications");
         m.remove("unsubscribeToken");
+        m.remove("announceWins");
+        m.remove("socialStatus");
+        m.remove("socialError");
+        m.remove("socialHandledAt");
         String pageUrl = base() + "/award/" + r.get("awardId");
         m.put("pageUrl", pageUrl);
         m.put("caption", caption(r, pageUrl));
+        return m;
+    }
+
+    /** The public view plus the admin-only fields: the announce setting and the social drafts status. */
+    private Map<String, Object> adminView(Map<String, Object> r) {
+        Map<String, Object> m = publicView(r);
+        m.put("announceWins", r.get("announceWins"));
+        m.put("socialStatus", r.get("socialStatus"));
+        m.put("socialError", r.get("socialError"));
+        m.put("socialHandledAt", r.get("socialHandledAt"));
         return m;
     }
 
