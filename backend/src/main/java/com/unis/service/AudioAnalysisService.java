@@ -182,6 +182,7 @@ public class AudioAnalysisService {
                 SELECT song_id, duration, release_id, loudness_lufs, true_peak_db, loudness_range,
                        bpm, bpm_confidence, beat_offset_ms, downbeat_ms, music_key, camelot,
                        lead_silence_ms, intro_end_ms, outro_start_ms, tail_silence_ms,
+                       motion_url, motion_duration_ms,
                        %s, analyzed_at
                   FROM songs
                  WHERE song_id = ANY(?) AND deleted_at IS NULL
@@ -209,6 +210,11 @@ public class AudioAnalysisService {
             m.put("outroStartMs", rs.getObject("outro_start_ms"));
             m.put("tailSilenceMs", rs.getObject("tail_silence_ms"));
             m.put("waveform", rs.getString("waveform"));
+            // Motion cover (MotionCoverService): rides along with the values the
+            // player already fetches for every queued song, so the loop shows
+            // wherever the song was played from. Null = still cover only.
+            m.put("motionUrl", rs.getString("motion_url"));
+            m.put("motionDurationMs", rs.getObject("motion_duration_ms"));
             return m;
         });
     }

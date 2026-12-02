@@ -6,6 +6,16 @@ public interface FileStorageService {
     String storeFile(MultipartFile file);
     void deleteFile(String fileUrl);
 
+    /**
+     * Stores a file Unis made itself (a motion cover the server encoded), under
+     * folder/<random>.<extension>, and returns its public URL. The caller
+     * vouches for the content type: nothing a user uploaded goes through here
+     * unchanged. Served with a one-year cache: each name is used only once.
+     */
+    default String storeGenerated(java.nio.file.Path file, String folder, String extension, String contentType) {
+        throw new UnsupportedOperationException("This storage can't keep server-made files");
+    }
+
     // ── Hiding a removed song's files (MediaService.removeSong) ──────────────
     // Two steps so the database and storage can't disagree: the new, hidden
     // address is decided inside the transaction and saved with the song, and

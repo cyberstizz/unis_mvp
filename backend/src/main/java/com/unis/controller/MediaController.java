@@ -126,12 +126,28 @@ public class MediaController {
         return ResponseEntity.ok(saved);
     }
 
+    /**
+     * Full video uploads are off at launch: every upload is stored in R2 and
+     * would eat the free tier long before ads pay for it. Turn back on with
+     * unis.uploads.videos-enabled=true (env UNIS_UPLOADS_VIDEOS_ENABLED=true).
+     * Videos already stored are untouched. Motion covers are separate
+     * (MotionCoverController) and stay on.
+     */
+    @org.springframework.beans.factory.annotation.Value("${unis.uploads.videos-enabled:false}")
+    private boolean videoUploadsEnabled;
+
     // POST /api/v1/media/video
     @PostMapping(value = "/video", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> addVideo(
             @RequestPart("video") String videoJson,
             @RequestPart("file") MultipartFile file,
             @RequestPart(value = "artwork", required = false) MultipartFile artwork) {
+        if (!videoUploadsEnabled) {
+            log.info("[Upload] refused video upload reason=videos_off");
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                "error", "Video uploads are off for now.",
+                "code", "VIDEO_UPLOADS_OFF"));
+        }
         ResponseEntity<Map<String, String>> refused = visitorUploadRefusal();
         if (refused != null) return refused;
         Video saved = mediaService.addVideo(videoJson, file, artwork);

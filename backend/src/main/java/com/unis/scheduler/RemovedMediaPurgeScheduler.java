@@ -17,8 +17,8 @@ import java.util.UUID;
 /**
  * Deletes the files of songs removed more than 30 days ago.
  *
- * When a song is removed (artist, account deletion, DMCA, admin), its audio
- * and artwork are moved to a hidden location right away so nothing can play
+ * When a song is removed (artist, account deletion, DMCA, admin), its audio,
+ * artwork and motion cover are moved to a hidden location right away so nothing can play
  * them (MediaService.removeSong). They are kept for 30 days so a mistake or a
  * successful DMCA counter-notice can be undone: clearing the song's
  * deleted_at brings it back with its files. After 30 days this job deletes the
@@ -55,11 +55,11 @@ public class RemovedMediaPurgeScheduler {
         try {
             LocalDateTime cutoff = LocalDateTime.now().minusDays(HOLD_DAYS);
             List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT song_id, file_url, artwork_url
+                SELECT song_id, file_url, artwork_url, motion_url
                   FROM songs
                  WHERE deleted_at IS NOT NULL
                    AND deleted_at < ?
-                   AND (file_url IS NOT NULL OR artwork_url IS NOT NULL)
+                   AND (file_url IS NOT NULL OR artwork_url IS NOT NULL OR motion_url IS NOT NULL)
                  ORDER BY deleted_at
                  LIMIT ?
                 """, cutoff, BATCH);
@@ -69,10 +69,11 @@ public class RemovedMediaPurgeScheduler {
             for (Map<String, Object> row : rows) {
                 UUID songId = (UUID) row.get("song_id");
                 boolean ok = delete((String) row.get("file_url"), songId)
-                           & delete((String) row.get("artwork_url"), songId);
+                           & delete((String) row.get("artwork_url"), songId)
+                           & delete((String) row.get("motion_url"), songId);
                 if (ok) {
                     jdbcTemplate.update(
-                        "UPDATE songs SET file_url = NULL, artwork_url = NULL WHERE song_id = ? AND deleted_at IS NOT NULL",
+                        "UPDATE songs SET file_url = NULL, artwork_url = NULL, motion_url = NULL, motion_duration_ms = NULL WHERE song_id = ? AND deleted_at IS NOT NULL",
                         songId);
                     purged++;
                 } else {

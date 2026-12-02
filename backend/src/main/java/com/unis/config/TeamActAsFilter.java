@@ -76,6 +76,8 @@ public class TeamActAsFilter extends OncePerRequestFilter {
         r("DELETE", "/v1/media/video/" + ID, "removed a video"),
         r("PATCH", "/v1/media/song/" + ID + "/lyrics", "edited lyrics"),
         r("PATCH", "/v1/media/song/" + ID + "/discovery", "edited a song's sound and mood"),
+        r("POST", "/v1/media/song/" + ID + "/motion", "added a motion cover"),
+        r("DELETE", "/v1/media/song/" + ID + "/motion", "removed a motion cover"),
         r("PUT", "/v1/songs/" + ID + "/download-settings", "changed download settings"),
         // Releases (ReleaseService logs these with the title)
         r("POST", "/v1/releases", ""),

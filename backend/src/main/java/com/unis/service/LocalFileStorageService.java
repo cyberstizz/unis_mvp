@@ -45,6 +45,22 @@ public class LocalFileStorageService implements FileStorageService {
         }
     }
 
+    /** Local development: a server-made file (motion covers) goes in the uploads folder too. */
+    @Override
+    public String storeGenerated(Path file, String folder, String extension, String contentType) {
+        try {
+            Path uploadPath = Paths.get(uploadDir);
+            if (!Files.exists(uploadPath)) {
+                Files.createDirectories(uploadPath);
+            }
+            String fileName = folder + "-" + UUID.randomUUID() + "." + extension;
+            Files.copy(file, uploadPath.resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+            return "/uploads/" + fileName;
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to store file locally", e);
+        }
+    }
+
     @Override
     public void deleteFile(String fileUrl) {
         if (fileUrl != null && fileUrl.startsWith("/uploads/")) {

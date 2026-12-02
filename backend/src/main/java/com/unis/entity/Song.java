@@ -51,6 +51,19 @@ public class Song {
     @Column(name = "artwork_url")
     private String artworkUrl;
 
+    // ── Motion cover (V2026_12a, MotionCoverService) ──────────────────────
+    // A short muted loop that plays in place of the cover art while this song
+    // plays. NULL = none. Hidden like the audio once the song is removed.
+    @Column(name = "motion_url")
+    private String motionUrl;
+
+    /** The stored loop's length in milliseconds (after trimming). */
+    @Column(name = "motion_duration_ms")
+    private Integer motionDurationMs;
+
+    @Column(name = "motion_updated_at")
+    private LocalDateTime motionUpdatedAt;
+
     private Integer score;
 
     private String level; // silver, gold, platinum
@@ -155,6 +168,14 @@ public class Song {
         return deletedAt != null ? null : artworkUrl;
     }
 
+    public String getMotionUrl() {
+        return deletedAt != null ? null : motionUrl;
+    }
+
+    public Integer getMotionDurationMs() {
+        return deletedAt != null ? null : motionDurationMs;
+    }
+
     /** True once the song has been removed. Sent to the app as "removed". */
     public boolean isRemoved() {
         return deletedAt != null;
@@ -168,5 +189,10 @@ public class Song {
     /** The real artwork location, even after removal. Not exposed in JSON. */
     public String storedArtworkUrl() {
         return artworkUrl;
+    }
+
+    /** The real motion cover location, even after removal. Not exposed in JSON. */
+    public String storedMotionUrl() {
+        return motionUrl;
     }
 }

@@ -612,11 +612,14 @@ public class MediaService {
         //    fails and rolls back, the song stays live with its files in place.
         String oldFileUrl = song.storedFileUrl();
         String oldArtworkUrl = song.storedArtworkUrl();
+        String oldMotionUrl = song.storedMotionUrl();
         String hiddenFileUrl = fileStorageService.hiddenLocationFor(oldFileUrl);
         String hiddenArtworkUrl = fileStorageService.hiddenLocationFor(oldArtworkUrl);
+        String hiddenMotionUrl = fileStorageService.hiddenLocationFor(oldMotionUrl);
 
         song.setFileUrl(hiddenFileUrl);
         song.setArtworkUrl(hiddenArtworkUrl);
+        song.setMotionUrl(hiddenMotionUrl);
         song.setDeletedAt(LocalDateTime.now());
         songRepository.save(song);
         entityManager.flush();
@@ -669,6 +672,7 @@ public class MediaService {
         Runnable hideFiles = () -> {
             moveQuietly(oldFileUrl, hiddenFileUrl, songId);
             moveQuietly(oldArtworkUrl, hiddenArtworkUrl, songId);
+            moveQuietly(oldMotionUrl, hiddenMotionUrl, songId);
         };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(

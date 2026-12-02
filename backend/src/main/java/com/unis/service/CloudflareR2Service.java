@@ -144,9 +144,26 @@ public class CloudflareR2Service implements FileStorageService  {
     @Override
     public String storeFile(MultipartFile file) {
         try {
-            return uploadFile(file, "uploads"); 
+            return uploadFile(file, "uploads");
         } catch (IOException e) {
             throw new RuntimeException("Failed to upload to R2", e);
         }
+    }
+
+    /**
+     * A file the server made (motion covers). Random name, so it can be cached
+     * for a year: a replaced loop gets a new name, never the old one.
+     */
+    @Override
+    public String storeGenerated(java.nio.file.Path file, String folder, String extension, String contentType) {
+        String fileName = folder + "/" + UUID.randomUUID() + "." + extension;
+        s3Client.putObject(PutObjectRequest.builder()
+                .bucket(bucketName)
+                .key(fileName)
+                .contentType(contentType)
+                .cacheControl("public, max-age=31536000, immutable")
+                .build(),
+            RequestBody.fromFile(file));
+        return publicUrl + "/" + fileName;
     }
 }
