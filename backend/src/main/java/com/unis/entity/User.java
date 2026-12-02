@@ -237,6 +237,12 @@ public class User {
     @Column(name = "show_vote_history", nullable = false)
     private Boolean showVoteHistory = false;
 
+    // Day ones: off = never shown on any song's First fans / Top fans
+    // (DayOnesService). Settings > Privacy.
+    @Builder.Default
+    @Column(name = "show_on_fan_lists", nullable = false)
+    private Boolean showOnFanLists = true;
+
     // Per-user token for one-click email unsubscribe (clicked from an email,
     // so it can't rely on a session -- the unguessable token is the auth).
     // updatable=false: it's assigned once at creation and never rotated here.

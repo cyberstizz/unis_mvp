@@ -157,5 +157,6 @@ public class ProfileSummaryDto {
         private Boolean emailNotifications;
         private Boolean publicProfile;
         private Boolean showVoteHistory;
+        private Boolean showOnFanLists;
     }
 }

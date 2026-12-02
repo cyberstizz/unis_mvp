@@ -242,6 +242,7 @@ public class UserService {
             .emailNotifications(user.getEmailNotifications() != null ? user.getEmailNotifications() : true)
             .publicProfile(user.getPublicProfile() != null ? user.getPublicProfile() : true)
             .showVoteHistory(user.getShowVoteHistory() != null ? user.getShowVoteHistory() : false)
+            .showOnFanLists(user.getShowOnFanLists() != null ? user.getShowOnFanLists() : true)
             .build();
 
         long durationMs = (System.nanoTime() - startNs) / 1_000_000;
@@ -258,7 +259,7 @@ public class UserService {
     }
 
     // -----------------------------------------------------------------------
-    // Preference toggles (AccountSettings). Whitelist of three keys IS the
+    // Preference toggles (AccountSettings). Whitelist of four keys IS the
     // security boundary — any other key in the payload is ignored, so a
     // malicious { "role": "admin" } can never reach the entity.
     // -----------------------------------------------------------------------
@@ -281,6 +282,10 @@ public class UserService {
             user.setShowVoteHistory(updates.get("showVoteHistory"));
             changed = true;
         }
+        if (updates.containsKey("showOnFanLists") && updates.get("showOnFanLists") != null) {
+            user.setShowOnFanLists(updates.get("showOnFanLists"));
+            changed = true;
+        }
 
         if (changed) {
             userRepository.save(user);
@@ -295,6 +300,7 @@ public class UserService {
             .emailNotifications(user.getEmailNotifications())
             .publicProfile(user.getPublicProfile())
             .showVoteHistory(user.getShowVoteHistory())
+            .showOnFanLists(user.getShowOnFanLists())
             .build();
     }
 

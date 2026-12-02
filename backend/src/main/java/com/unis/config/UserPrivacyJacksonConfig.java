@@ -48,6 +48,7 @@ public class UserPrivacyJacksonConfig {
         "emailNotifications",
         "publicProfile",
         "showVoteHistory",
+        "showOnFanLists",
         "explicitContentEnabled",
         "allowMessagesFromAnyone",
         "messagePrivacy",

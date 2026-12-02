@@ -254,6 +254,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/media/song/*/recommended").permitAll()
                 // Measured loudness/tempo/key for levelling and Unis Mix (songs are public)
                 .requestMatchers(HttpMethod.GET, "/api/v1/media/songs/analysis").permitAll()
+                // Day ones: a song's First fans and Top fans (adults with public
+                // profiles only; "me" is filled in when a token is sent)
+                .requestMatchers(HttpMethod.GET, "/api/v1/media/song/*/fans").permitAll()
                 // A playlist's saved transitions; the controller hides private playlists
                 .requestMatchers(HttpMethod.GET, "/api/v1/playlists/*/mix").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/media/songs/artist/*").permitAll()
