@@ -2,9 +2,13 @@ package com.unis.service.digest;
 
 import com.unis.service.digest.WeeklyDigest.Pick;
 import com.unis.service.mail.EmailBrand;
+import com.unis.service.mail.EmailTheme;
 
 import java.text.NumberFormat;
+import java.util.List;
 import java.util.Locale;
+
+import static com.unis.service.mail.EmailBrand.*;
 
 /**
  * Draws the Sunday email.
@@ -28,24 +32,8 @@ public final class WeeklyDigestRenderer {
 
     public record Rendered(String subject, String preheader, String html, String text) {}
 
-    // ── Palette ───────────────────────────────────────────────────────────────
-    private static final String BG = "#07080c";
-    private static final String CARD = "#10131b";
-    private static final String CARD_2 = "#171b26";
-    private static final String LINE = "#242a3a";
-    private static final String INK = "#f4f5f8";
-    private static final String INK_2 = "#b6bbc8";
-    private static final String INK_3 = "#7d8396";
-    private static final String ACCENT = "#1E50EB";      // the UnisMark blue
-    private static final String ACCENT_INK = "#8fa8ff";  // the same blue, legible as text on dark
-    private static final String MONO_BG = "#14204d";     // no-photo tiles
-    private static final String MONO_INK = "#7f95e8";
-    private static final String GOLD = "#f5c242";
-    private static final String UP = "#34d399";
+    // Palette, type and pieces: EmailBrand. The accent is the reader's theme (EmailTheme).
     private static final String DOWN = "#f87171";
-
-    private static final String FONT =
-        "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
 
     private static final String UTM = "utm_source=unis_weekly&utm_medium=email&utm_campaign=sunday";
 
@@ -71,40 +59,12 @@ public final class WeeklyDigestRenderer {
             : "The chart is wide open. The first play, like or vote of the week can take number one.";
 
         StringBuilder h = new StringBuilder(24_000);
-        h.append("<!doctype html><html lang=\"en\"><head>")
-         .append("<meta charset=\"utf-8\">")
-         .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-         .append("<meta name=\"x-apple-disable-message-reformatting\">")
-         .append("<meta name=\"color-scheme\" content=\"dark\">")
-         .append("<meta name=\"supported-color-schemes\" content=\"dark\">")
-         .append("<title>").append(esc(subject)).append("</title>")
-         .append("<link href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap\" rel=\"stylesheet\">")
-         .append("<style>")
-         .append("body{margin:0;padding:0;background:").append(BG).append(";}")
-         .append("a{text-decoration:none;}")
-         .append("@media (max-width:620px){")
-         .append(".wrap{width:100%!important;}")
-         .append(".px{padding-left:14px!important;padding-right:14px!important;}")
-         .append(".hero{height:400px!important;}")
-         .append(".heroname{font-size:30px!important;line-height:34px!important;}")
-         .append(".h1{font-size:26px!important;line-height:32px!important;}")
-         .append(".artcell{width:96px!important;}")
-         .append(".art{width:96px!important;height:96px!important;}")
-         .append(".songtext{padding-left:14px!important;}")
-         .append("}")
-         .append("</style></head>")
-         .append("<body style=\"margin:0;padding:0;background:").append(BG).append(";\" bgcolor=\"").append(BG).append("\">");
-
-        // Hidden preheader, then spacer characters so the inbox preview
-        // doesn't run on into the body text.
-        h.append("<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;\">")
-         .append(esc(preheader))
-         .append("&#8204;&nbsp;".repeat(60))
-         .append("</div>");
-
-        h.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"").append(BG)
-         .append("\" style=\"background:").append(BG).append(";\"><tr><td align=\"center\" style=\"padding:24px 10px 40px;\">")
-         .append("<table role=\"presentation\" class=\"wrap\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:600px;max-width:600px;\">");
+        EmailBrand.open(h, subject, preheader,
+            ".hero{height:400px!important;}"
+            + ".heroname{font-size:30px!important;line-height:34px!important;}"
+            + ".artcell{width:96px!important;}"
+            + ".art{width:96px!important;height:96px!important;}"
+            + ".songtext{padding-left:14px!important;}");
 
         header(h, d);
         intro(h, d, live, tonight);
@@ -115,8 +75,7 @@ public final class WeeklyDigestRenderer {
         personal(h, d, tonight);
         closer(h, d, live, tonight);
         footer(h, d);
-
-        h.append("</table></td></tr></table></body></html>");
+        EmailBrand.close(h);
 
         return new Rendered(subject, preheader, h.toString(), plainText(d, live, tonight, subject));
     }
@@ -143,7 +102,7 @@ public final class WeeklyDigestRenderer {
         }
 
         h.append("<tr><td class=\"px\" style=\"padding:0 24px 22px;\">")
-         .append("<p style=\"margin:0 0 8px;").append(font(13, 600, ACCENT_INK)).append("\">Sunday on Unis</p>")
+         .append(kicker("Sunday on Unis", th(d)))
          .append("<h1 class=\"h1\" style=\"margin:0 0 12px;").append(font(32, 800, INK))
          .append("line-height:38px;letter-spacing:-0.03em;\">").append(esc(headline)).append("</h1>")
          .append("<p style=\"margin:0;").append(font(16, 400, INK_2)).append("line-height:24px;\">").append(esc(lede)).append("</p>")
@@ -164,7 +123,7 @@ public final class WeeklyDigestRenderer {
             h.append(" background=\"").append(attr(img)).append("\" style=\"height:440px;border-radius:22px;background-color:").append(CARD_2)
              .append(";background-image:url('").append(cssUrl(img)).append("');background-size:cover;background-position:center 25%;\">");
         } else {
-            h.append(" style=\"height:440px;border-radius:22px;background-color:").append(MONO_BG).append(";\">");
+            h.append(" style=\"height:440px;border-radius:22px;background-color:").append(th(d).tint()).append(";\">");
         }
 
         h.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">");
@@ -179,7 +138,7 @@ public final class WeeklyDigestRenderer {
          .append(";text-decoration:none;\">").append(esc(top.name())).append("</a></p>")
          .append("<p style=\"margin:0 0 4px;").append(font(14, 400, INK_2)).append("\">").append(esc(statLine(top))).append("</p>");
         if (top.leadOverNext() != null && top.leadOverNext() > 0) {
-            h.append("<p style=\"margin:0 0 16px;").append(font(14, 600, ACCENT_INK)).append("\">")
+            h.append("<p style=\"margin:0 0 16px;").append(font(14, 600, th(d).ink())).append("\">")
              .append(live ? "Ahead by " : "Won by ").append(num(top.leadOverNext()))
              .append(top.leadOverNext() == 1 ? " point" : " points");
             if (live && tonight) h.append(" with a day to go");
@@ -187,7 +146,7 @@ public final class WeeklyDigestRenderer {
         } else {
             h.append("<div style=\"height:12px;line-height:12px;font-size:12px;\">&nbsp;</div>");
         }
-        button(h, url, "Listen to " + top.name(), ACCENT, "#ffffff");
+        h.append(button(url, "Listen to " + top.name(), th(d), false));
         h.append("</td></tr></table></td></tr></table></td></tr>");
     }
 
@@ -201,10 +160,10 @@ public final class WeeklyDigestRenderer {
          .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>")
          .append("<td class=\"artcell\" width=\"140\" valign=\"top\" style=\"width:140px;\">")
          .append("<a href=\"").append(attr(url)).append("\" style=\"text-decoration:none;\">");
-        artwork(h, s.imageUrl(), s.name());
+        artwork(h, s.imageUrl(), s.name(), th(d));
         h.append("</a></td>")
          .append("<td class=\"songtext\" valign=\"middle\" style=\"padding:0 0 0 18px;\">")
-         .append("<p style=\"margin:0 0 6px;").append(font(13, 600, ACCENT_INK)).append("\">")
+         .append("<p style=\"margin:0 0 6px;").append(font(13, 600, th(d).ink())).append("\">")
          .append(esc(live ? "Number one song in " + d.areaName() : "Last week’s number one song")).append("</p>")
          .append("<p style=\"margin:0 0 4px;").append(font(22, 800, INK)).append("line-height:27px;letter-spacing:-0.02em;\">")
          .append("<a href=\"").append(attr(url)).append("\" style=\"color:").append(INK).append(";text-decoration:none;\">").append(esc(s.name())).append("</a></p>");
@@ -215,7 +174,7 @@ public final class WeeklyDigestRenderer {
              .append(esc(s.artistName())).append("</a></p>");
         }
         h.append("<p style=\"margin:0 0 14px;").append(font(13, 400, INK_3)).append("\">").append(esc(statLine(s))).append("</p>");
-        button(h, url, "Play it on Unis", CARD_2, INK);
+        h.append(outlineButton(url, "Play it on Unis", false));
         h.append("</td></tr></table></td></tr></table></td></tr>");
     }
 
@@ -237,7 +196,7 @@ public final class WeeklyDigestRenderer {
             String url = link(d, "/artist/" + u.id());
             h.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>")
              .append("<td width=\"60\" valign=\"middle\" style=\"width:60px;\"><a href=\"").append(attr(url)).append("\" style=\"text-decoration:none;\">");
-            photoTile(h, u.imageUrl(), u.name(), 56, 28);
+            photoTile(h, u.imageUrl(), u.name(), 56, 28, th(d));
             h.append("</a></td><td valign=\"middle\" style=\"padding:0 0 0 14px;\">")
              .append("<p style=\"margin:0 0 3px;").append(font(13, 600, GOLD)).append("\">")
              .append(esc(unisLive ? "Number one on all of Unis" : "Last week’s number one on Unis")).append("</p>")
@@ -266,11 +225,11 @@ public final class WeeklyDigestRenderer {
              .append("<td width=\"30\" valign=\"middle\" style=\"width:30px;padding:12px 0;").append(font(20, 800, p.rank() == 1 ? GOLD : INK_2)).append("\">")
              .append(p.rank()).append("</td>")
              .append("<td width=\"46\" valign=\"middle\" style=\"width:46px;padding:10px 0;\"><a href=\"").append(attr(url)).append("\" style=\"text-decoration:none;\">");
-            photoTile(h, p.imageUrl(), p.name(), 36, 18);
+            photoTile(h, p.imageUrl(), p.name(), 36, 18, th(d));
             h.append("</a></td>")
              .append("<td valign=\"middle\" style=\"padding:12px 0;\">")
              .append("<a href=\"").append(attr(url)).append("\" style=\"").append(font(15, 600, INK)).append("text-decoration:none;\">")
-             .append(esc(p.name())).append("</a>").append(movement(p)).append("</td>")
+             .append(esc(p.name())).append("</a>").append(movement(p, th(d))).append("</td>")
              .append("<td align=\"right\" valign=\"middle\" style=\"padding:12px 0;white-space:nowrap;").append(font(15, 700, INK)).append("\">")
              .append(num(p.points())).append("<span style=\"").append(font(12, 400, INK_3)).append("\"> pts</span></td>")
              .append("</tr></table></td></tr>");
@@ -279,7 +238,7 @@ public final class WeeklyDigestRenderer {
         String chart = link(d, "/charts?type=artist&period=weekly&genre=all"
             + (d.areaPlaceKey() != null ? "&place=" + d.areaPlaceKey() : ""));
         h.append("<tr><td style=\"padding:6px 20px 18px;\">")
-         .append("<a href=\"").append(attr(chart)).append("\" style=\"").append(font(14, 600, ACCENT_INK)).append("text-decoration:none;\">See the full chart &rarr;</a>")
+         .append("<a href=\"").append(attr(chart)).append("\" style=\"").append(font(14, 600, th(d).ink())).append("text-decoration:none;\">See the full chart &rarr;</a>")
          .append("</td></tr></table></td></tr>");
     }
 
@@ -304,7 +263,7 @@ public final class WeeklyDigestRenderer {
                 sub = "One play from a fan puts you on the chart. Share your music today.";
             }
         } else if (p.playsThisWeek() > 0 || p.votesThisWeek() > 0) {
-            line = "Your week: " + num(p.playsThisWeek()) + (p.playsThisWeek() == 1 ? " play" : " plays")
+            line = num(p.playsThisWeek()) + (p.playsThisWeek() == 1 ? " play" : " plays")
                 + " and " + num(p.votesThisWeek()) + (p.votesThisWeek() == 1 ? " vote." : " votes.");
             sub = "Every one of them moved the chart in " + area + ".";
         } else {
@@ -313,12 +272,15 @@ public final class WeeklyDigestRenderer {
                           : "Your plays and votes count until Sunday at midnight.";
         }
 
+        EmailTheme t = th(d);
         h.append("<tr><td class=\"px\" style=\"padding:0 24px 16px;\">")
-         .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"").append(CARD)
-         .append("\" style=\"border-radius:16px;background-color:").append(CARD).append(";border-left:3px solid ").append(ACCENT).append(";\">")
-         .append("<tr><td style=\"padding:16px 18px;\">")
+         .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"").append(t.tint())
+         .append("\" style=\"border-radius:18px;background-color:").append(t.tint()).append(";\">")
+         .append("<tr><td style=\"padding:18px 20px;\">")
+         .append("<p style=\"margin:0 0 8px;").append(font(12, 700, t.ink())).append("letter-spacing:0.08em;text-transform:uppercase;\">")
+         .append(d.recipientIsArtist() ? "Your chart" : "Your week").append("</p>")
          .append("<p style=\"margin:0 0 4px;").append(font(16, 700, INK)).append("\">").append(esc(line)).append("</p>")
-         .append("<p style=\"margin:0;").append(font(14, 400, INK_2)).append("line-height:21px;\">").append(esc(sub)).append("</p>")
+         .append("<p style=\"margin:0;").append(font(14, 400, "#d5d8e0")).append("line-height:21px;\">").append(esc(sub)).append("</p>")
          .append("</td></tr></table></td></tr>");
     }
 
@@ -335,47 +297,28 @@ public final class WeeklyDigestRenderer {
             body = "Be the first vote in " + d.areaName() + " this week.";
             cta = "Cast the first vote";
         }
-        h.append("<tr><td class=\"px\" align=\"center\" style=\"padding:20px 24px 30px;\">")
+        h.append("<tr><td class=\"px\" align=\"center\" style=\"padding:20px 24px 30px;text-align:center;\">")
          .append("<p style=\"margin:0 0 6px;").append(font(22, 800, INK)).append("letter-spacing:-0.02em;\">").append(esc(title)).append("</p>")
          .append("<p style=\"margin:0 0 18px;").append(font(15, 400, INK_2)).append("\">").append(esc(body)).append("</p>");
-        button(h, link(d, "/voteawards"), cta, ACCENT, "#ffffff");
+        h.append(button(link(d, "/voteawards"), cta, th(d), true));
         h.append("</td></tr>");
     }
 
     private static void footer(StringBuilder h, WeeklyDigest d) {
-        h.append("<tr><td class=\"px\" align=\"center\" style=\"padding:18px 24px 0;border-top:1px solid ").append(LINE).append(";\">")
-         .append("<p style=\"margin:0 0 10px;").append(font(12, 400, INK_3)).append("line-height:18px;\">")
-         .append("You’re getting this because you’re part of Unis in ").append(esc(d.areaName()))
-         .append(". It arrives Sunday mornings.</p>")
-         .append("<p style=\"margin:0 0 10px;").append(font(12, 600, INK_3)).append("\">")
-         .append("<a href=\"").append(attr(link(d, "/"))).append("\" style=\"color:").append(INK_2).append(";text-decoration:none;\">Open Unis</a>")
-         .append("&nbsp;&nbsp;&middot;&nbsp;&nbsp;")
-         .append("<a href=\"").append(attr(d.unsubscribeUrl())).append("\" style=\"color:").append(INK_2).append(";text-decoration:underline;\">Unsubscribe</a>")
-         .append("</p>")
-         .append("<p style=\"margin:0;").append(font(11, 400, INK_3)).append("line-height:16px;\">Unis Music Corporation");
-        if (d.postalAddress() != null && !d.postalAddress().isBlank()) {
-            h.append("<br>").append(esc(d.postalAddress()));
-        }
-        h.append("</p></td></tr>");
+        EmailBrand.footer(h,
+            "You’re getting this because you’re part of Unis in " + d.areaName() + ". It arrives Sunday mornings.",
+            List.<String[]>of(new String[]{"Open Unis", link(d, "/")}, new String[]{"Unsubscribe", d.unsubscribeUrl()}),
+            d.postalAddress());
     }
 
     // ── Pieces ────────────────────────────────────────────────────────────────
-
-    /** A "bulletproof" button: a padded table cell, so it keeps its shape in every mail app. */
-    private static void button(StringBuilder h, String url, String label, String bg, String fg) {
-        h.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"display:inline-table;\"><tr>")
-         .append("<td bgcolor=\"").append(bg).append("\" style=\"border-radius:999px;background-color:").append(bg).append(";\">")
-         .append("<a href=\"").append(attr(url)).append("\" style=\"display:inline-block;padding:13px 24px;border-radius:999px;")
-         .append(font(15, 700, fg)).append("text-decoration:none;\">").append(esc(label)).append("</a>")
-         .append("</td></tr></table>");
-    }
 
     /**
      * Song artwork: a real image (artwork is square, and a real image shows in
      * every mail app, Outlook included), or the title's first letter on brand
      * blue when there is none.
      */
-    private static void artwork(StringBuilder h, String url, String name) {
+    private static void artwork(StringBuilder h, String url, String name, EmailTheme t) {
         if (url != null) {
             h.append("<img class=\"art\" src=\"").append(attr(url)).append("\" width=\"140\" height=\"140\" alt=\"")
              .append(esc(name)).append("\" style=\"display:block;width:140px;height:140px;border:0;outline:none;border-radius:14px;background-color:")
@@ -384,7 +327,7 @@ public final class WeeklyDigestRenderer {
         }
         h.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>")
          .append("<td width=\"140\" height=\"140\" align=\"center\" valign=\"middle\" style=\"width:140px;height:140px;border-radius:14px;background-color:")
-         .append(MONO_BG).append(";").append(font(48, 800, MONO_INK)).append("\">").append(esc(initial(name))).append("</td>")
+         .append(t.tint()).append(";").append(font(48, 800, t.tintInk())).append("\">").append(esc(initial(name))).append("</td>")
          .append("</tr></table>");
     }
 
@@ -394,7 +337,7 @@ public final class WeeklyDigestRenderer {
      * the HTML background attribute covers older apps. No photo: the first
      * letter of the name on brand blue.
      */
-    private static void photoTile(StringBuilder h, String url, String name, int size, int radius) {
+    private static void photoTile(StringBuilder h, String url, String name, int size, int radius, EmailTheme t) {
         h.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>");
         if (url != null) {
             h.append("<td width=\"").append(size).append("\" height=\"").append(size)
@@ -405,15 +348,15 @@ public final class WeeklyDigestRenderer {
         } else {
             h.append("<td width=\"").append(size).append("\" height=\"").append(size)
              .append("\" align=\"center\" valign=\"middle\" style=\"width:").append(size).append("px;height:").append(size)
-             .append("px;border-radius:").append(radius).append("px;background-color:").append(MONO_BG).append(";")
-             .append(font(Math.max(13, size * 2 / 5), 800, MONO_INK)).append("\">").append(esc(initial(name))).append("</td>");
+             .append("px;border-radius:").append(radius).append("px;background-color:").append(t.tint()).append(";")
+             .append(font(Math.max(13, size * 2 / 5), 800, t.tintInk())).append("\">").append(esc(initial(name))).append("</td>");
         }
         h.append("</tr></table>");
     }
 
-    private static String movement(Pick p) {
+    private static String movement(Pick p, EmailTheme t) {
         if (p.isNew()) {
-            return "<span style=\"" + font(11, 700, ACCENT_INK) + "padding-left:8px;\">New</span>";
+            return "<span style=\"" + font(11, 700, t.ink()) + "padding-left:8px;\">New</span>";
         }
         if (p.movement() == null || p.movement() == 0) return "";
         boolean up = p.movement() > 0;
@@ -429,8 +372,8 @@ public final class WeeklyDigestRenderer {
         return s.toString();
     }
 
-    private static String font(int size, int weight, String color) {
-        return "font-family:" + FONT + ";font-size:" + size + "px;font-weight:" + weight + ";color:" + color + ";";
+    private static EmailTheme th(WeeklyDigest d) {
+        return EmailTheme.of(d.theme());
     }
 
     private static String link(WeeklyDigest d, String path) {

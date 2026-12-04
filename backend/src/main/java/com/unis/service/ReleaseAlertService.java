@@ -68,7 +68,8 @@ public class ReleaseAlertService {
                         String coverUrl, int reach, long newFollowersSince, LocalDateTime at) {}
 
     /** One follower's email: who, and what's new for them. */
-    public record EmailRecipient(UUID userId, String username, String email, UUID unsubscribeToken, boolean artist) {}
+    public record EmailRecipient(UUID userId, String username, String email, UUID unsubscribeToken, boolean artist,
+                                 String theme) {}
 
     private final JdbcTemplate jdbc;
 
@@ -318,7 +319,7 @@ public class ReleaseAlertService {
     public Map<EmailRecipient, List<Item>> emailBatch(LocalDateTime floor) {
         Map<UUID, EmailRecipient> people = new LinkedHashMap<>();
         Map<EmailRecipient, List<Item>> out = new LinkedHashMap<>();
-        jdbc.query("SELECT u.user_id AS reader_id, u.username AS reader_name, u.email AS reader_email, u.unsubscribe_token, u.role::text AS reader_role, "
+        jdbc.query("SELECT u.user_id AS reader_id, u.username AS reader_name, u.email AS reader_email, u.unsubscribe_token, u.role::text AS reader_role, u.theme_preference AS reader_theme, "
                 + ITEM_COLUMNS + ITEM_JOINS
                 + " JOIN users u ON u.user_id = f.follower_id"
                 + " WHERE u.deleted_at IS NULL AND u.email_notifications = TRUE AND u.release_alerts_email = TRUE"
@@ -332,7 +333,8 @@ public class ReleaseAlertService {
                 EmailRecipient r = people.computeIfAbsent(id, k -> {
                     try {
                         return new EmailRecipient(id, rs.getString("reader_name"), rs.getString("reader_email"),
-                            rs.getObject("unsubscribe_token", UUID.class), "artist".equalsIgnoreCase(rs.getString("reader_role")));
+                            rs.getObject("unsubscribe_token", UUID.class), "artist".equalsIgnoreCase(rs.getString("reader_role")),
+                            rs.getString("reader_theme"));
                     } catch (SQLException e) {
                         throw new IllegalStateException(e);
                     }

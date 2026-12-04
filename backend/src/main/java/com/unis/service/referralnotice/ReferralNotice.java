@@ -12,6 +12,7 @@ package com.unis.service.referralnotice;
  * @param referralCode           the reader's own code, for the "keep it going" block (may be null)
  * @param level1Count            people in the reader's network at each level, the new member included
  * @param prelaunch              Unis isn't open yet: no "Open Unis" button, since sign-in is closed
+ * @param theme                  the reader's Unis theme (users.theme_preference); null = Unis blue
  */
 public record ReferralNotice(
         int level,
@@ -27,7 +28,8 @@ public record ReferralNotice(
         boolean prelaunch,
         String appBaseUrl,
         String unsubscribeUrl,
-        String postalAddress) {
+        String postalAddress,
+        String theme) {
 
     /** The percentage of the new member's monthly Community Share the reader gets. */
     public String percent() {

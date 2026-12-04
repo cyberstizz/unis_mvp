@@ -1,7 +1,7 @@
 package com.unis.service;
 
-import com.unis.service.email.SimpleEmail;
-import com.unis.service.email.SimpleEmail.Button;
+import com.unis.service.mail.EmailLayout;
+import com.unis.service.mail.EmailTheme;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -71,6 +71,8 @@ public class StreetTeamService {
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
+    private static final DateTimeFormatter DAY_SHORT = DateTimeFormatter.ofPattern("EEE", Locale.US);
+    private static final DateTimeFormatter DATE_LINE = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US);
 
     private final JdbcTemplate jdbc;
     private final EmailService email;
@@ -121,11 +123,12 @@ public class StreetTeamService {
         if (!acceptedRules) throw new IllegalArgumentException("Please read and accept the street team rules.");
 
         List<Map<String, Object>> users = jdbc.query(
-                "SELECT user_id, date_of_birth FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL",
+                "SELECT user_id, date_of_birth, theme_preference FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL",
                 (rs, i) -> {
                     Map<String, Object> u = new LinkedHashMap<>();
                     u.put("userId", rs.getObject("user_id", UUID.class));
                     u.put("dob", rs.getObject("date_of_birth", LocalDate.class));
+                    u.put("theme", rs.getString("theme_preference"));
                     return u;
                 }, mail);
 
@@ -137,8 +140,9 @@ public class StreetTeamService {
 
         UUID userId = (UUID) users.get(0).get("userId");
         LocalDate dob = (LocalDate) users.get(0).get("dob");
+        String theme = (String) users.get(0).get("theme");
         if (dob != null && Period.between(dob, LocalDate.now(HARLEM)).getYears() < MIN_AGE) {
-            sendUnderAge(mail, name);
+            sendUnderAge(mail, name, theme);
             log.info("[StreetTeam] action=join status=under_age user={}", userId);
             return;
         }
@@ -156,7 +160,7 @@ public class StreetTeamService {
         if (!existing.isEmpty() && "active".equals(existing.get(0).get("status"))) {
             // Already on the team. Details aren't changed from a public form;
             // they get a link to their own page instead.
-            sendAlreadyMember(mail, name, (UUID) existing.get(0).get("token"));
+            sendAlreadyMember(mail, name, (UUID) existing.get(0).get("token"), theme);
             log.info("[StreetTeam] action=join status=already_member user={}", userId);
             return;
         }
@@ -183,7 +187,7 @@ public class StreetTeamService {
                 return;
             }
         }
-        sendConfirm(mail, name, token);
+        sendConfirm(mail, name, token, theme);
         log.info("[StreetTeam] action=join status=pending user={}", userId);
     }
 
@@ -367,13 +371,13 @@ public class StreetTeamService {
                 jdbc.update("UPDATE team_meetups SET status = 'cancelled' WHERE meetup_id = ?", id);
                 int told = 0;
                 for (Recipient r : recipients(id, "going")) {
-                    SimpleEmail.Rendered mail = SimpleEmail.render(
-                            current.get("title") + " is cancelled",
-                            current.get("title") + " is cancelled",
-                            List.of("Hi " + firstName(r.name) + ", the meetup on " + when(current) + " is off. Sorry for the change.",
-                                    "There are other meetups on your street team page."),
-                            List.of(new Button("See other meetups", memberLink(r.token), true)),
-                            footer(r.token));
+                    EmailLayout.Rendered mail = layout(r.theme, current.get("title") + " is cancelled",
+                                    "The meetup on " + when(current) + " is off. Sorry for the change.")
+                            .intro("Street team", current.get("title") + " is cancelled",
+                                    "Hi " + firstName(r.name) + ", the meetup on " + when(current) + " is off. Sorry for the change.")
+                            .paragraph("There are other meetups on your street team page.")
+                            .button("See other meetups", memberLink(r.token))
+                            .footer(MEMBER_WHY, memberLinks(r.token), null);
                     if (email.send(r.email, mail.subject(), mail.html(), mail.text(), null, "street_team")) told++;
                 }
                 log.info("[StreetTeam] action=cancel_meetup meetup={} by={} told={}", id, by, told);
@@ -406,7 +410,7 @@ public class StreetTeamService {
         boolean all = "all".equals(scope);
 
         List<Map<String, Object>> members = jdbc.query(
-                "SELECT m.user_id, m.full_name, m.availability, m.side, m.token, u.email " +
+                "SELECT m.user_id, m.full_name, m.availability, m.side, m.token, u.email, u.theme_preference " +
                 "FROM street_team_members m JOIN users u ON u.user_id = m.user_id " +
                 "WHERE m.status = 'active' AND u.deleted_at IS NULL " +
                 "AND NOT EXISTS (SELECT 1 FROM team_rsvps r WHERE r.meetup_id = ? AND r.user_id = m.user_id)",
@@ -416,6 +420,7 @@ public class StreetTeamService {
                     m.put("availability", split(rs.getString("availability")));
                     m.put("side", rs.getString("side"));
                     m.put("token", rs.getObject("token", UUID.class));
+                    m.put("theme", rs.getString("theme_preference"));
                     m.put("email", rs.getString("email"));
                     return m;
                 }, id);
@@ -428,18 +433,19 @@ public class StreetTeamService {
             if (!all && !(sideFits && timeFits)) { skipped++; continue; }
             UUID token = (UUID) m.get("token");
             String name = (String) m.get("name");
-            List<String> paragraphs = new ArrayList<>();
-            paragraphs.add("Hi " + firstName(name) + ", " + when(mt) + ".");
-            paragraphs.add("Meet at " + mt.get("meetingPoint") + ".");
-            if (mt.get("notes") != null && !((String) mt.get("notes")).isBlank()) paragraphs.add((String) mt.get("notes"));
-            paragraphs.add("Come if you can. There are no shifts and no quotas, and everyone you sign up uses your code.");
-            SimpleEmail.Rendered mail = SimpleEmail.render(
-                    mt.get("title") + ", " + DAY.format(starts.atZone(HARLEM)) + ": are you in?",
-                    String.valueOf(mt.get("title")),
-                    paragraphs,
-                    List.of(new Button("I'm in", replyLink(token, id, "going"), true),
-                            new Button("Can't make it", replyLink(token, id, "not_going"), false)),
-                    footer(token));
+            String title = String.valueOf(mt.get("title"));
+            String notes = (String) mt.get("notes");
+            ZonedDateTime st = starts.atZone(HARLEM);
+            EmailLayout.Rendered mail = layout((String) m.get("theme"), title + ", " + DAY.format(st) + ": are you in?",
+                            when(mt) + ". Meet at " + mt.get("meetingPoint") + ".")
+                    .intro("Street team", title, "Hi " + firstName(name)
+                            + ", come if you can. There are no shifts and no quotas, and everyone you sign up uses your code.")
+                    .eventCard(DAY_SHORT.format(st).toUpperCase(Locale.US), String.valueOf(st.getDayOfMonth()),
+                            DATE_LINE.format(st), times(mt), String.valueOf(mt.get("meetingPoint")),
+                            notes == null || notes.isBlank() ? null : notes)
+                    .buttons("I'm in", replyLink(token, id, "going"), "Can't make it", replyLink(token, id, "not_going"))
+                    .note("One tap sends your answer.")
+                    .footer(MEMBER_WHY, memberLinks(token), null);
             if (email.send((String) m.get("email"), mail.subject(), mail.html(), mail.text(), null, "street_team")) sent++;
         }
         jdbc.update("UPDATE team_meetups SET invited_at = NOW() WHERE meetup_id = ?", id);
@@ -511,14 +517,18 @@ public class StreetTeamService {
             int claimed = jdbc.update("UPDATE team_meetups SET reminded_at = NOW() WHERE meetup_id = ? AND reminded_at IS NULL", id);
             if (claimed == 0) continue;
             for (Recipient r : recipients(id, "going")) {
-                SimpleEmail.Rendered mail = SimpleEmail.render(
-                        "Tomorrow: " + mt.get("title"),
-                        "Tomorrow: " + mt.get("title"),
-                        List.of("Hi " + firstName(r.name) + ", see you " + when(mt) + ".",
-                                "Meet at " + mt.get("meetingPoint") + ". Bring your phone with your code ready.",
-                                "Plans changed? Tap below so we know."),
-                        List.of(new Button("Can't make it after all", replyLink(r.token, id, "not_going"), false)),
-                        footer(r.token));
+                ZonedDateTime st = Instant.parse((String) mt.get("startsAt")).atZone(HARLEM);
+                String notes = (String) mt.get("notes");
+                EmailLayout.Rendered mail = layout(r.theme, "Tomorrow: " + mt.get("title"),
+                                "See you " + when(mt) + ". Bring your phone with your code ready.")
+                        .intro("Street team", "Tomorrow: " + mt.get("title"),
+                                "Hi " + firstName(r.name) + ", see you tomorrow. Bring your phone with your code ready.")
+                        .eventCard(DAY_SHORT.format(st).toUpperCase(Locale.US), String.valueOf(st.getDayOfMonth()),
+                                DATE_LINE.format(st), times(mt), String.valueOf(mt.get("meetingPoint")),
+                                notes == null || notes.isBlank() ? null : notes)
+                        .paragraph("Plans changed? Tap below so we know.")
+                        .outlineButton("Can't make it after all", replyLink(r.token, id, "not_going"))
+                        .footer(MEMBER_WHY, memberLinks(r.token), null);
                 if (email.send(r.email, mail.subject(), mail.html(), mail.text(), null, "street_team")) sent++;
             }
         }
@@ -530,17 +540,18 @@ public class StreetTeamService {
     // Helpers
     // ═════════════════════════════════════════════════════════════════════════
 
-    private record Recipient(String name, String email, UUID token) {}
+    private record Recipient(String name, String email, UUID token, String theme) {}
 
     private record Fields(String title, String meetingPoint, Instant startsAt, Instant endsAt, String side,
                           Integer spots, String notes) {}
 
     private List<Recipient> recipients(UUID meetupId, String answer) {
         return jdbc.query(
-                "SELECT m.full_name, u.email, m.token FROM team_rsvps r " +
+                "SELECT m.full_name, u.email, m.token, u.theme_preference FROM team_rsvps r " +
                 "JOIN street_team_members m ON m.user_id = r.user_id JOIN users u ON u.user_id = r.user_id " +
                 "WHERE r.meetup_id = ? AND r.answer = ? AND u.deleted_at IS NULL",
-                (rs, i) -> new Recipient(rs.getString("full_name"), rs.getString("email"), rs.getObject("token", UUID.class)),
+                (rs, i) -> new Recipient(rs.getString("full_name"), rs.getString("email"), rs.getObject("token", UUID.class),
+                        rs.getString("theme_preference")),
                 meetupId, answer);
     }
 
@@ -658,61 +669,80 @@ public class StreetTeamService {
         return memberLink(token) + "&m=" + meetupId + "&a=" + answer;
     }
 
-    private String footer(UUID token) {
-        return "You're on the Unis street team. To stop these emails, open " + memberLink(token)
-                + " and turn street team emails off.";
+    private static final String MEMBER_WHY =
+            "You got this because you're on the Unis street team. To stop these emails, open your street team page "
+            + "and turn street team emails off.";
+    private static final String FORM_WHY =
+            "You got this because this email was entered on the Unis street team form.";
+
+    private List<String[]> memberLinks(UUID token) {
+        return List.<String[]>of(new String[]{"Your street team page", memberLink(token)});
+    }
+
+    private EmailLayout layout(String theme, String subject, String preheader) {
+        return EmailLayout.start(base(), EmailTheme.of(theme), subject, preheader, "Street team");
+    }
+
+    /** "12:00 PM to 3:00 PM", New York time. */
+    private static String times(Map<String, Object> mt) {
+        ZonedDateTime s = Instant.parse((String) mt.get("startsAt")).atZone(HARLEM);
+        ZonedDateTime e = Instant.parse((String) mt.get("endsAt")).atZone(HARLEM);
+        return TIME.format(s) + " to " + TIME.format(e);
     }
 
     // ── Join emails ─────────────────────────────────────────────────────────
 
-    private void sendConfirm(String to, String name, UUID token) {
-        SimpleEmail.Rendered mail = SimpleEmail.render(
-                "Confirm your spot on the Unis street team",
-                "One tap and you're on the team",
-                List.of("Hi " + firstName(name) + ", thanks for joining the Unis street team.",
-                        "Confirm below to see upcoming meetups and your code. There are no shifts and no quotas: "
-                        + "you come when you can, and everyone you bring in uses your code."),
-                List.of(new Button("Confirm", memberLink(token) + "&confirm=1", true)),
-                "You got this because this email was entered on the Unis street team form. "
-                + "If that wasn't you, ignore it and nothing happens.");
+    private void sendConfirm(String to, String name, UUID token, String theme) {
+        EmailLayout.Rendered mail = layout(theme, "Confirm your spot on the Unis street team",
+                        "One tap and you're on the team. No shifts, no quotas.")
+                .intro("Street team", "One tap and you're on the team",
+                        "Hi " + firstName(name) + ", thanks for joining the Unis street team. Confirm below to see "
+                        + "upcoming meetups and your code.")
+                .button("Confirm my spot", memberLink(token) + "&confirm=1")
+                .callout("✓", EmailTheme.of(theme).ink(), "No shifts and no quotas",
+                        "You come when you can, and everyone you bring in uses your code.")
+                .paragraph("Didn't fill in the street team form? Ignore this email and nothing happens.")
+                .footer(FORM_WHY, List.of(), null);
         email.send(to, mail.subject(), mail.html(), mail.text(), null, "street_team");
     }
 
-    private void sendAlreadyMember(String to, String name, UUID token) {
-        SimpleEmail.Rendered mail = SimpleEmail.render(
-                "You're already on the Unis street team",
-                "You're already on the team",
-                List.of("Hi " + firstName(name) + ", you're already a street team member. "
-                        + "Your page has your code and every upcoming meetup."),
-                List.of(new Button("Open your street team page", memberLink(token), true)),
-                "You got this because this email was entered on the Unis street team form.");
+    private void sendAlreadyMember(String to, String name, UUID token, String theme) {
+        EmailLayout.Rendered mail = layout(theme, "You're already on the Unis street team",
+                        "Your page has your code and every upcoming meetup.")
+                .intro("Street team", "You're already on the team",
+                        "Hi " + firstName(name) + ", you're already a street team member. "
+                        + "Your page has your code and every upcoming meetup.")
+                .button("Open your street team page", memberLink(token))
+                .footer(FORM_WHY, List.of(), null);
         email.send(to, mail.subject(), mail.html(), mail.text(), null, "street_team");
     }
 
     private void sendNoAccount(String to, String name) {
         String code = ReferralCodeService.normalize(signupCode);
         String joinUrl = base() + (code.isEmpty() ? "/join" : "/join/" + code);
-        SimpleEmail.Rendered mail = SimpleEmail.render(
-                "Make your Unis account first",
-                "Make your Unis account first",
-                List.of("Hi " + firstName(name) + ", the street team is for Unis members, and there's no account with this email yet.",
-                        "Create your account, then fill in the street team form again with the same email."),
-                List.of(new Button("Create your account", joinUrl, true),
-                        new Button("Street team form", base() + "/team/join", false)),
-                "You got this because this email was entered on the Unis street team form. "
-                + "If that wasn't you, ignore it and nothing happens.");
+        EmailLayout.Rendered mail = layout(null, "Make your Unis account first",
+                        "The street team is for Unis members. It takes a minute.")
+                .intro("Street team", "Make your Unis account first",
+                        "Hi " + firstName(name) + ", the street team is for Unis members, and there's no account "
+                        + "with this email yet.")
+                .steps("Two steps", List.of(
+                        "Create your Unis account.",
+                        "Fill in the street team form again with the same email."))
+                .buttons("Create your account", joinUrl, "Street team form", base() + "/team/join")
+                .paragraph("Didn't fill in the street team form? Ignore this email and nothing happens.")
+                .footer(FORM_WHY, List.of(), null);
         email.send(to, mail.subject(), mail.html(), mail.text(), null, "street_team");
     }
 
-    private void sendUnderAge(String to, String name) {
-        SimpleEmail.Rendered mail = SimpleEmail.render(
-                "About the Unis street team",
-                "The street team is for adults",
-                List.of("Hi " + firstName(name) + ", thanks for wanting to help. The street team is for people "
-                        + MIN_AGE + " and older, so we can't add you yet.",
-                        "You can still share your own code with friends from your Unis profile."),
-                List.of(),
-                "You got this because this email was entered on the Unis street team form.");
+    private void sendUnderAge(String to, String name, String theme) {
+        EmailLayout.Rendered mail = layout(theme, "About the Unis street team",
+                        "Thanks for wanting to help. Here's what you can do instead.")
+                .intro("Street team", "The street team is for adults",
+                        "Hi " + firstName(name) + ", thanks for wanting to help. The street team is for people "
+                        + MIN_AGE + " and older, so we can't add you yet.")
+                .callout("✓", EmailTheme.of(theme).ink(), "You can still help",
+                        "Share your own code with friends from your Unis profile.")
+                .footer(FORM_WHY, List.of(), null);
         email.send(to, mail.subject(), mail.html(), mail.text(), null, "street_team");
     }
 }

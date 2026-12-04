@@ -41,7 +41,7 @@ public class ReferralNoticeService {
                           boolean publicProfile, boolean phoneVerified) {}
 
     public record Upline(int level, UUID userId, String username, String email,
-                         String unsubscribeToken, String referralCode, boolean phoneVerified) {}
+                         String unsubscribeToken, String referralCode, boolean phoneVerified, String theme) {}
 
     private final JdbcTemplate jdbc;
     private final WeeklyDigestService digestService;
@@ -111,7 +111,7 @@ public class ReferralNoticeService {
                     WHERE r1.referred_id = ?
                 )
                 SELECT up.lvl, u.user_id, u.username, u.email, CAST(u.unsubscribe_token AS text) AS token,
-                       u.referral_code, u.phone_verified
+                       u.referral_code, u.phone_verified, u.theme_preference
                 FROM up
                 JOIN users u ON u.user_id = up.uid
                 WHERE u.user_id <> ?
@@ -129,7 +129,8 @@ public class ReferralNoticeService {
                 rs.getString("email"),
                 rs.getString("token"),
                 rs.getString("referral_code"),
-                rs.getBoolean("phone_verified")),
+                rs.getBoolean("phone_verified"),
+                rs.getString("theme_preference")),
             memberId, memberId, memberId, memberId);
 
         // One email per person, at their closest level (a chain can't loop,
@@ -194,7 +195,8 @@ public class ReferralNoticeService {
             prelaunch,
             appBaseUrl,
             unsubscribeUrl(reader.unsubscribeToken()),
-            postalAddress);
+            postalAddress,
+            reader.theme());
     }
 
     /**
@@ -205,7 +207,7 @@ public class ReferralNoticeService {
     public Optional<ReferralNotice> sample(UUID adminId, int level) {
         List<Upline> me = jdbc.query("""
                 SELECT u.user_id, u.username, u.email, CAST(u.unsubscribe_token AS text) AS token,
-                       u.referral_code, u.phone_verified
+                       u.referral_code, u.phone_verified, u.theme_preference
                 FROM users u WHERE u.user_id = ? AND u.deleted_at IS NULL
                 """,
             (rs, i) -> new Upline(
@@ -215,7 +217,8 @@ public class ReferralNoticeService {
                 rs.getString("email"),
                 rs.getString("token"),
                 rs.getString("referral_code"),
-                rs.getBoolean("phone_verified")),
+                rs.getBoolean("phone_verified"),
+                rs.getString("theme_preference")),
             adminId);
         if (me.isEmpty()) return Optional.empty();
 

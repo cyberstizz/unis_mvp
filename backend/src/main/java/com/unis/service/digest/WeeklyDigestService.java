@@ -42,7 +42,7 @@ public class WeeklyDigestService {
 
     /** One person the email can go to. */
     public record Recipient(UUID userId, String username, String email, boolean artist,
-                            UUID jurisdictionId, UUID unsubscribeToken) {}
+                            UUID jurisdictionId, UUID unsubscribeToken, String theme) {}
 
     /** Boards and names fetched during one run, so 300 readers in one area cost one lookup. */
     public static final class Run {
@@ -56,7 +56,7 @@ public class WeeklyDigestService {
 
     private static final String RECIPIENT_COLUMNS = """
         SELECT u.user_id, u.username, u.email, u.role::text AS role,
-               u.jurisdiction_id, u.unsubscribe_token
+               u.jurisdiction_id, u.unsubscribe_token, u.theme_preference
         FROM users u
         """;
 
@@ -122,7 +122,8 @@ public class WeeklyDigestService {
             rs.getString("email"),
             "artist".equalsIgnoreCase(rs.getString("role")),
             rs.getObject("jurisdiction_id", UUID.class),
-            rs.getObject("unsubscribe_token", UUID.class));
+            rs.getObject("unsubscribe_token", UUID.class),
+            rs.getString("theme_preference"));
     }
 
     public Run newRun() {
@@ -244,7 +245,8 @@ public class WeeklyDigestService {
             personal,
             appBaseUrl,
             unsubscribeUrl(r),
-            postalAddress);
+            postalAddress,
+            r.theme());
     }
 
     public String unsubscribeUrl(Recipient r) {

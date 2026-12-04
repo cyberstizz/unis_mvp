@@ -1,6 +1,9 @@
 package com.unis.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.unis.service.mail.EmailBrand;
+import com.unis.service.mail.EmailLayout;
+import com.unis.service.mail.EmailTheme;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -204,10 +207,16 @@ public class SponsorService {
         log.info("[Sponsor] action=paid campaign={}", campaignId);
         Map<String, Object> c = campaign(UUID.fromString(campaignId));
         if (c != null) {
-            email.sendTransactional((String) c.get("contact_email"), "We got your Unis sponsorship",
-                    "<p>Thanks, " + esc((String) c.get("business_name")) + ". Your sponsorship for the week of "
-                            + pretty(((Date) c.get("week_start")).toLocalDate()) + " is paid and waiting for a quick review."
-                            + " We'll email you when it's approved. If it isn't, you'll get a full refund.</p>");
+            String business = (String) c.get("business_name");
+            EmailLayout.Rendered mail = layout("We got your Unis sponsorship",
+                            "It’s paid and waiting for a quick review. We’ll email you when it’s approved.")
+                    .intro("Sponsorship", "Thanks, " + business + ".",
+                            "Your sponsorship is paid and waiting for a quick review. We’ll email you when it’s approved.")
+                    .details(summary(c, "Waiting for review", EmailBrand.GOLD))
+                    .callout("✓", EmailBrand.UP, "If it isn’t approved",
+                            "You get a full refund to your card.")
+                    .footer(WHY, List.<String[]>of(new String[]{"Unis sponsorships", frontendUrl + "/sponsor"}), null);
+            sendMail((String) c.get("contact_email"), mail);
         }
     }
 
@@ -314,11 +323,18 @@ public class SponsorService {
         log.info("[Sponsor] action=approve campaign={} by={}", campaignId, adminId);
         Map<String, Object> c = campaign(campaignId);
         if (c != null) {
-            email.sendTransactional((String) c.get("contact_email"), "Your Unis sponsorship is approved",
-                    "<p>Good news, " + esc((String) c.get("business_name")) + ". Your sponsorship runs from "
-                            + pretty(((Date) c.get("week_start")).toLocalDate()) + " for "
-                            + c.get("weeks") + (((Integer) c.get("weeks")) == 1 ? " week" : " weeks")
-                            + " in " + AREAS.get((String) c.get("area"))[0] + ".</p>");
+            String business = (String) c.get("business_name");
+            String area = AREAS.get((String) c.get("area"))[0];
+            EmailLayout.Rendered mail = layout("Your Unis sponsorship is approved",
+                            "Here’s when it runs and where " + area + " will see it.")
+                    .badge("✓", EmailBrand.UP, "#0f2a20", false)
+                    .intro(null, "You’re approved, " + business + ".",
+                            "Your sponsorship is booked. Here’s when it runs and where people will see it.")
+                    .details(summary(c, "Approved", EmailBrand.UP))
+                    .button("Open Unis", frontendUrl + "/")
+                    .note("When it ends, we’ll email you how many times it was shown and tapped.")
+                    .footer(WHY, List.<String[]>of(new String[]{"Unis sponsorships", frontendUrl + "/sponsor"}), null);
+            sendMail((String) c.get("contact_email"), mail);
         }
     }
 
@@ -347,10 +363,16 @@ public class SponsorService {
                  WHERE campaign_id = ?
                 """, note.trim(), adminId, Timestamp.valueOf(LocalDateTime.now()), campaignId);
         log.info("[Sponsor] action=reject campaign={} by={}", campaignId, adminId);
-        email.sendTransactional((String) c.get("contact_email"), "About your Unis sponsorship",
-                "<p>Hi " + esc((String) c.get("business_name")) + ", we couldn't run this sponsorship: "
-                        + esc(note.trim()) + "</p><p>We've refunded the full amount to your card. It can take 5 to 10 "
-                        + "business days to appear. You're welcome to book again.</p>");
+        EmailLayout.Rendered mail = layout("About your Unis sponsorship",
+                        "We couldn’t run it, so we’ve refunded the full amount.")
+                .intro("Sponsorship", "We couldn’t run this one.",
+                        "Hi " + c.get("business_name") + ", we couldn’t run this sponsorship: " + note.trim())
+                .callout("✓", EmailBrand.UP, "Your money is on its way back",
+                        "We’ve refunded the full amount to your card. It can take 5 to 10 business days to appear.")
+                .paragraph("You’re welcome to book again.")
+                .outlineButton("Book a sponsorship", frontendUrl + "/sponsor")
+                .footer(WHY, List.of(), null);
+        sendMail((String) c.get("contact_email"), mail);
     }
 
     /** For the Community Share close: sponsor money paid in the month, after Stripe's card fee. */
@@ -377,14 +399,21 @@ public class SponsorService {
         for (Map<String, Object> c : ended) {
             int shown = ((Number) c.get("impressions")).intValue();
             int taps = ((Number) c.get("clicks")).intValue();
-            boolean sent = email.sendTransactional((String) c.get("contact_email"), "How your Unis sponsorship did",
-                    "<p>Hi " + esc((String) c.get("business_name")) + ", your sponsorship in "
-                            + AREAS.get((String) c.get("area"))[0] + " from "
-                            + pretty(((Date) c.get("week_start")).toLocalDate()) + " has ended.</p>"
-                            + "<p>It was shown <strong>" + shown + "</strong> " + (shown == 1 ? "time" : "times")
-                            + " and tapped <strong>" + taps + "</strong> " + (taps == 1 ? "time" : "times") + ".</p>"
-                            + "<p>Thanks for backing Harlem's artists. Book again any time at "
-                            + esc(frontendUrl) + "/sponsor.</p>");
+            String area = AREAS.get((String) c.get("area"))[0];
+            EmailLayout.Rendered mail = layout("How your Unis sponsorship did",
+                            "Shown " + shown + (shown == 1 ? " time" : " times") + ", tapped " + taps + (taps == 1 ? " time." : " times."))
+                    .intro("Sponsorship", "Here’s how it did.",
+                            "Hi " + c.get("business_name") + ", your sponsorship in " + area + " from "
+                            + pretty(((Date) c.get("week_start")).toLocalDate()) + " has ended.")
+                    .details(List.of(
+                            new String[]{"Shown", String.format(Locale.US, "%,d", shown) + (shown == 1 ? " time" : " times")},
+                            new String[]{"Tapped", String.format(Locale.US, "%,d", taps) + (taps == 1 ? " time" : " times")},
+                            new String[]{"Area", area},
+                            new String[]{"Ran for", weeksLabel(c)}))
+                    .paragraph("Thanks for backing " + area + "’s artists.")
+                    .button("Book again", frontendUrl + "/sponsor")
+                    .footer(WHY, List.of(), null);
+            boolean sent = sendMail((String) c.get("contact_email"), mail);
             if (sent) {
                 jdbc.update("UPDATE sponsor_campaigns SET report_sent_at = ?, updated_at = NOW() WHERE campaign_id = ?",
                         Timestamp.valueOf(LocalDateTime.now()), c.get("campaign_id"));
@@ -507,12 +536,38 @@ public class SponsorService {
         return v;
     }
 
-    private static String pretty(LocalDate d) {
-        return d.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US));
+    private static final String WHY = "You got this because you booked a sponsorship on Unis.";
+
+    /** A sponsor email in the Unis look. Sponsors aren't Unis users, so it's always Unis blue. */
+    private EmailLayout layout(String subject, String preheader) {
+        return EmailLayout.start(frontendUrl, EmailTheme.UNIS_BLUE, subject, preheader, "Sponsorship");
     }
 
-    private static String esc(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    private boolean sendMail(String to, EmailLayout.Rendered mail) {
+        return email.send(to, mail.subject(), mail.html(), mail.text(), null, "sponsor");
+    }
+
+    /** Business, area, start, length, amount and status, for the receipt card. */
+    private static List<String[]> summary(Map<String, Object> c, String status, String statusColor) {
+        List<String[]> rows = new ArrayList<>();
+        rows.add(new String[]{"Business", String.valueOf(c.get("business_name"))});
+        rows.add(new String[]{"Area", AREAS.get((String) c.get("area"))[0]});
+        rows.add(new String[]{"Starts", pretty(((Date) c.get("week_start")).toLocalDate())});
+        rows.add(new String[]{"Runs for", weeksLabel(c)});
+        Object cents = c.get("amount_cents");
+        if (cents instanceof Number n) {
+            rows.add(new String[]{"Paid", String.format(Locale.US, "$%,.2f", n.intValue() / 100.0)});
+        }
+        rows.add(new String[]{"Status", status, statusColor});
+        return rows;
+    }
+
+    private static String weeksLabel(Map<String, Object> c) {
+        int weeks = ((Number) c.get("weeks")).intValue();
+        return weeks + (weeks == 1 ? " week" : " weeks");
+    }
+
+    private static String pretty(LocalDate d) {
+        return d.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US));
     }
 }

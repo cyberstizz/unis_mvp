@@ -1,7 +1,8 @@
 package com.unis.service;
 
-import com.unis.service.email.SimpleEmail;
-import com.unis.service.email.SimpleEmail.Button;
+import com.unis.service.mail.EmailBrand;
+import com.unis.service.mail.EmailLayout;
+import com.unis.service.mail.EmailTheme;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,6 +15,7 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -72,7 +74,7 @@ public class AwardCardService {
             "SELECT a.award_id, a.target_type, a.award_date, g.name AS genre, j.name AS jurisdiction, " +
             "  vi.name AS interval_name, s.song_id, s.title AS song_title, s.artwork_url, " +
             "  u.user_id AS artist_id, u.username, u.photo_url, u.date_of_birth, u.email, " +
-            "  u.email_notifications, u.unsubscribe_token, " +
+            "  u.email_notifications, u.unsubscribe_token, u.theme_preference, " +
             // Social drafts: the winner's "Announce my wins" setting, and what
             // the drafts job did with this award (SocialDraftService).
             "  u.announce_wins, a.social_status, a.social_error, a.social_handled_at, " +
@@ -163,20 +165,55 @@ public class AwardCardService {
                 ? "“" + r.get("songTitle") + "” is " + title
                 : "You're " + title;
         String pageUrl = base() + "/award/" + r.get("awardId");
-        SimpleEmail.Rendered mail = SimpleEmail.render(
-                subject,
-                song ? "“" + r.get("songTitle") + "” won" : "You won",
-                List.of("Congratulations, " + name + ". " + subject + ", for " + r.get("periodLabel") + ".",
-                        r.get("jurisdiction") + "'s votes, plays and likes decided it.",
-                        "Your award page has a card made for Instagram and TikTok. Share it so your fans see it."),
-                List.of(new Button("Open your award page", pageUrl, true)),
-                "You got this because you won an award on Unis. To stop Unis emails, use the unsubscribe link "
-                        + "in this email or turn email updates off in your account settings.");
         Object token = r.get("unsubscribeToken");
-        Map<String, String> headers = token == null ? null : Map.of(
-                "List-Unsubscribe", "<" + apiBaseUrl + "/api/v1/users/unsubscribe?token=" + token + ">",
+        String unsubscribeUrl = token == null ? null : apiBaseUrl + "/api/v1/users/unsubscribe?token=" + token;
+        String period = String.valueOf(r.get("periodLabel"));
+        String picture = absolute(song ? (String) r.get("artworkUrl") : (String) r.get("photoUrl"));
+
+        List<String[]> links = new ArrayList<>();
+        links.add(new String[]{"Email settings", base() + "/artistDashboard#settings"});
+        if (unsubscribeUrl != null) links.add(new String[]{"Unsubscribe", unsubscribeUrl});
+
+        EmailLayout.Rendered mail = EmailLayout.start(base(), EmailTheme.of((String) r.get("theme")), subject,
+                        "Your award card is ready. Post it so your fans see it.", "You won")
+                .badge("★", EmailBrand.GOLD, "#2a2208", true)
+                .label(title, EmailBrand.GOLD, true)
+                .intro(null, song ? "“" + r.get("songTitle") + "” won, " + name + "." : "You won, " + name + ".",
+                        r.get("jurisdiction") + "’s votes, plays and likes decided it, for " + period + ".", true)
+                .raw(awardCard(title, song ? (String) r.get("songTitle") : name, period, picture), null)
+                .button("Open your award page", pageUrl)
+                .note("Your award page has a card made for Instagram and TikTok. Post it so your fans see it.")
+                .footer("You got this because you won an award on Unis.", links, null);
+        Map<String, String> headers = unsubscribeUrl == null ? null : Map.of(
+                "List-Unsubscribe", "<" + unsubscribeUrl + ">",
                 "List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
         return email.send((String) r.get("email"), mail.subject(), mail.html(), mail.text(), headers, "winner");
+    }
+
+    /** The award, gold-edged: the winner's photo (or the song's artwork) when there is one, the title, the period. */
+    private static String awardCard(String title, String who, String period, String picture) {
+        StringBuilder h = new StringBuilder(1500);
+        h.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#14120a\" ")
+         .append("style=\"background-color:#14120a;border:1px solid #4a3c14;border-radius:20px;\"><tr><td align=\"center\" style=\"padding:26px 20px;\">");
+        if (picture != null) {
+            h.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"center\" style=\"margin:0 auto 16px;\"><tr>")
+             .append("<td width=\"120\" height=\"120\" background=\"").append(EmailBrand.attr(picture))
+             .append("\" style=\"width:120px;height:120px;border-radius:999px;border:3px solid ").append(EmailBrand.GOLD)
+             .append(";background-color:#1b1a12;background-image:url('").append(EmailBrand.cssUrl(picture))
+             .append("');background-size:cover;background-position:center;font-size:0;line-height:0;\">&nbsp;</td></tr></table>");
+        }
+        h.append("<p style=\"margin:0 0 6px;").append(EmailBrand.font(12, 700, EmailBrand.GOLD))
+         .append("letter-spacing:0.08em;text-transform:uppercase;\">").append(EmailBrand.esc(title)).append("</p>")
+         .append("<p style=\"margin:0 0 6px;").append(EmailBrand.font(24, 800, EmailBrand.INK)).append("line-height:30px;letter-spacing:-0.02em;\">")
+         .append(EmailBrand.esc(who)).append("</p>")
+         .append("<p style=\"margin:0;").append(EmailBrand.font(13, 400, "#a89a6a")).append("\">").append(EmailBrand.esc(period)).append("</p>")
+         .append("</td></tr></table>");
+        return h.toString();
+    }
+
+    /** Only links a mail app can load; stored paths without a host are left out. */
+    private static String absolute(String url) {
+        return url != null && url.matches("(?i)^https://.+") ? url : null;
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -217,6 +254,7 @@ public class AwardCardService {
         m.put("email", rs.getString("email"));
         m.put("emailNotifications", rs.getObject("email_notifications"));
         m.put("unsubscribeToken", rs.getObject("unsubscribe_token"));
+        m.put("theme", rs.getString("theme_preference"));
         // Admin-only fields (adminView keeps them, publicView drops them).
         Object announce = rs.getObject("announce_wins");
         m.put("announceWins", announce == null || Boolean.TRUE.equals(announce));
@@ -233,6 +271,7 @@ public class AwardCardService {
         m.remove("email");
         m.remove("emailNotifications");
         m.remove("unsubscribeToken");
+        m.remove("theme");
         m.remove("announceWins");
         m.remove("socialStatus");
         m.remove("socialError");

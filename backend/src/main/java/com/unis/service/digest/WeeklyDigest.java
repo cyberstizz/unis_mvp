@@ -36,7 +36,8 @@ public record WeeklyDigest(
 
     String appBaseUrl,
     String unsubscribeUrl,
-    String postalAddress     // may be blank — then the line is left out
+    String postalAddress,    // may be blank — then the line is left out
+    String theme             // the reader's Unis theme (users.theme_preference); null = Unis blue
 ) {
 
     /** One ranked artist or song. imageUrl is absolute (https) or null. */

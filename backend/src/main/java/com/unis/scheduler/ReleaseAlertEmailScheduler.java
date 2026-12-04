@@ -131,7 +131,7 @@ public class ReleaseAlertEmailScheduler {
                 String unsubscribe = apiBaseUrl + "/api/v1/release-alerts/unsubscribe?token=" + r.unsubscribeToken();
                 String manage = appBaseUrl + (r.artist() ? "/artistDashboard#settings" : "/profile#settings");
                 ReleaseAlertEmail.Rendered email = ReleaseAlertEmail.render(appBaseUrl, digestService::absoluteMedia,
-                    e.getValue(), unsubscribe, manage, postalAddress);
+                    e.getValue(), unsubscribe, manage, postalAddress, r.theme());
                 boolean ok = emailService.send(r.email(), email.subject(), email.html(), email.text(),
                     Map.of("List-Unsubscribe", "<" + unsubscribe + ">",
                            "List-Unsubscribe-Post", "List-Unsubscribe=One-Click"), TAG);

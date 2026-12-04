@@ -1,8 +1,10 @@
 package com.unis.service.referralnotice;
 
 import com.unis.service.mail.EmailBrand;
+import com.unis.service.mail.EmailTheme;
 
 import java.text.NumberFormat;
+import java.util.List;
 import java.util.Locale;
 
 import static com.unis.service.mail.EmailBrand.*;
@@ -29,7 +31,6 @@ public final class ReferralNoticeRenderer {
     public record Rendered(String subject, String preheader, String html, String text) {}
 
     private static final String UTM = "utm_source=unis_referral&utm_medium=email&utm_campaign=network";
-    private static final String HERO_TOP = "#14225a"; // the blue glow at the top of the hero card
     private static final String MONO = "'SF Mono',Menlo,Consolas,'Liberation Mono',monospace";
 
     private ReferralNoticeRenderer() {}
@@ -41,38 +42,12 @@ public final class ReferralNoticeRenderer {
             + " monthly Community Share, every month they listen on Unis.";
 
         StringBuilder h = new StringBuilder(16_000);
-        h.append("<!doctype html><html lang=\"en\"><head>")
-         .append("<meta charset=\"utf-8\">")
-         .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-         .append("<meta name=\"x-apple-disable-message-reformatting\">")
-         .append("<meta name=\"color-scheme\" content=\"dark\">")
-         .append("<meta name=\"supported-color-schemes\" content=\"dark\">")
-         .append("<title>").append(esc(subject)).append("</title>")
-         .append("<link href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap\" rel=\"stylesheet\">")
-         .append("<style>")
-         .append("body{margin:0;padding:0;background:").append(BG).append(";}")
-         .append("a{text-decoration:none;}")
-         .append("@media (max-width:620px){")
-         .append(".wrap{width:100%!important;}")
-         .append(".px{padding-left:14px!important;padding-right:14px!important;}")
-         .append(".h1{font-size:28px!important;line-height:34px!important;}")
-         .append(".stack{display:block!important;width:auto!important;text-align:center!important;}")
-         .append(".pct{font-size:60px!important;line-height:64px!important;padding:26px 0 6px!important;}")
-         .append(".stacktext{padding:0 22px 24px!important;}")
-         .append(".tilenum{font-size:26px!important;}")
-         .append(".code{font-size:20px!important;letter-spacing:0.08em!important;}")
-         .append("}")
-         .append("</style></head>")
-         .append("<body style=\"margin:0;padding:0;background:").append(BG).append(";\" bgcolor=\"").append(BG).append("\">");
-
-        h.append("<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;\">")
-         .append(esc(preheader))
-         .append("&#8204;&nbsp;".repeat(60))
-         .append("</div>");
-
-        h.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"").append(BG)
-         .append("\" style=\"background:").append(BG).append(";\"><tr><td align=\"center\" style=\"padding:24px 10px 40px;\">")
-         .append("<table role=\"presentation\" class=\"wrap\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:600px;max-width:600px;\">");
+        EmailBrand.open(h, subject, preheader,
+            ".stack{display:block!important;width:auto!important;text-align:center!important;}"
+            + ".pct{font-size:60px!important;line-height:64px!important;padding:26px 0 6px!important;}"
+            + ".stacktext{padding:0 22px 24px!important;}"
+            + ".tilenum{font-size:26px!important;}"
+            + ".code{font-size:20px!important;letter-spacing:0.08em!important;}");
 
         EmailBrand.header(h, n.appBaseUrl(), link(n, "/"), "New in your network");
         hero(h, n);
@@ -82,8 +57,7 @@ public final class ReferralNoticeRenderer {
         cta(h, n);
         code(h, n);
         footer(h, n);
-
-        h.append("</table></td></tr></table></body></html>");
+        EmailBrand.close(h);
 
         return new Rendered(subject, preheader, h.toString(), plainText(n, subject));
     }
@@ -93,7 +67,7 @@ public final class ReferralNoticeRenderer {
     static String subject(ReferralNotice n) {
         String who = n.newMemberName();
         if (n.level() == 1) {
-            return (who != null ? who : "Someone") + " just joined Unis with your code";
+            return (who != null ? who : "Someone") + " joined Unis with your code";
         }
         return who != null ? "Your network just grew: " + who + " joined Unis" : "Your network just grew on Unis";
     }
@@ -131,7 +105,7 @@ public final class ReferralNoticeRenderer {
     private static void hero(StringBuilder h, ReferralNotice n) {
         h.append("<tr><td class=\"px\" style=\"padding:0 24px 16px;\">")
          .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"").append(CARD)
-         .append("\" style=\"background-color:").append(CARD).append(";background-image:linear-gradient(180deg,").append(HERO_TOP)
+         .append("\" style=\"background-color:").append(CARD).append(";background-image:linear-gradient(180deg,").append(th(n).glow())
          .append(" 0%,").append(CARD).append(" 62%);border:1px solid ").append(LINE).append(";border-radius:24px;\">")
          .append("<tr><td align=\"center\" style=\"padding:38px 26px 34px;\">");
 
@@ -139,8 +113,8 @@ public final class ReferralNoticeRenderer {
 
         // Level pill
         h.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:20px auto 16px;\"><tr>")
-         .append("<td bgcolor=\"").append(MONO_BG).append("\" style=\"background-color:").append(MONO_BG)
-         .append(";border:1px solid #2a3f8f;border-radius:999px;padding:7px 14px;").append(font(12, 700, ACCENT_INK))
+         .append("<td bgcolor=\"").append(th(n).tint()).append("\" style=\"background-color:").append(th(n).tint())
+         .append(";border:1px solid ").append(th(n).fill()).append(";border-radius:999px;padding:7px 14px;").append(font(12, 700, th(n).ink()))
          .append("letter-spacing:0.08em;text-transform:uppercase;white-space:nowrap;\">")
          .append("Level ").append(n.level()).append("&nbsp;&nbsp;&middot;&nbsp;&nbsp;").append(esc(n.percent()))
          .append("</td></tr></table>");
@@ -157,7 +131,7 @@ public final class ReferralNoticeRenderer {
     private static void avatar(StringBuilder h, ReferralNotice n) {
         int size = 96;
         h.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 auto;\"><tr>")
-         .append("<td bgcolor=\"").append(ACCENT).append("\" style=\"background-color:").append(ACCENT)
+         .append("<td bgcolor=\"").append(th(n).fill()).append("\" style=\"background-color:").append(th(n).fill())
          .append(";padding:4px;border-radius:999px;\">")
          .append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>");
         String url = n.newMemberPhoto();
@@ -169,9 +143,9 @@ public final class ReferralNoticeRenderer {
              .append("font-size:0;line-height:0;\">&nbsp;</td>");
         } else {
             h.append("<td width=\"").append(size).append("\" height=\"").append(size)
-             .append("\" align=\"center\" valign=\"middle\" bgcolor=\"").append(MONO_BG).append("\" style=\"width:").append(size)
-             .append("px;height:").append(size).append("px;border-radius:999px;background-color:").append(MONO_BG).append(";")
-             .append(font(40, 800, MONO_INK)).append("line-height:").append(size).append("px;\">")
+             .append("\" align=\"center\" valign=\"middle\" bgcolor=\"").append(th(n).tint()).append("\" style=\"width:").append(size)
+             .append("px;height:").append(size).append("px;border-radius:999px;background-color:").append(th(n).tint()).append(";")
+             .append(font(40, 800, th(n).tintInk())).append("line-height:").append(size).append("px;\">")
              .append(n.newMemberName() != null ? esc(initial(n.newMemberName())) : "+1")
              .append("</td>");
         }
@@ -207,17 +181,17 @@ public final class ReferralNoticeRenderer {
         if (memberNote) {
             String text = "Their listening starts counting once they verify their phone number in Unis."
                 + (n.level() == 1 ? " A quick nudge from you helps." : "");
-            noteRow(h, text);
+            noteRow(h, text, th(n).ink());
         }
         if (readerNote) {
-            noteRow(h, "Verify your own phone number in Unis so your share can be paid to you.");
+            noteRow(h, "Verify your own phone number in Unis so your share can be paid to you.", th(n).ink());
         }
         h.append("</table></td></tr>");
     }
 
-    private static void noteRow(StringBuilder h, String text) {
+    private static void noteRow(StringBuilder h, String text, String color) {
         h.append("<tr>")
-         .append("<td width=\"34\" valign=\"top\" style=\"width:34px;padding:15px 0 0 18px;").append(font(14, 800, ACCENT_INK))
+         .append("<td width=\"34\" valign=\"top\" style=\"width:34px;padding:15px 0 0 18px;").append(font(14, 800, color))
          .append("line-height:20px;\">&#9679;</td>")
          .append("<td valign=\"top\" style=\"padding:14px 18px 14px 4px;").append(font(14, 400, INK_2)).append("line-height:21px;\">")
          .append(esc(text)).append("</td></tr>");
@@ -242,13 +216,13 @@ public final class ReferralNoticeRenderer {
          .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>");
         for (int i = 0; i < 3; i++) {
             boolean lit = i == n.level() - 1;
-            String bg = lit ? MONO_BG : CARD;
-            String border = lit ? ACCENT : LINE;
+            String bg = lit ? th(n).tint() : CARD;
+            String border = lit ? th(n).fill() : LINE;
             h.append("<td width=\"33%\" valign=\"top\" style=\"width:33%;padding:0 6px;\">")
              .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"").append(bg)
              .append("\" style=\"background-color:").append(bg).append(";border:1px solid ").append(border).append(";border-radius:16px;\">")
              .append("<tr><td align=\"center\" style=\"padding:16px 6px 15px;\">")
-             .append("<p style=\"margin:0 0 4px;").append(font(12, 700, lit ? ACCENT_INK : INK_3)).append("letter-spacing:0.04em;\">")
+             .append("<p style=\"margin:0 0 4px;").append(font(12, 700, lit ? th(n).ink() : INK_3)).append("letter-spacing:0.04em;\">")
              .append("Level ").append(i + 1).append("</p>")
              .append("<p class=\"tilenum\" style=\"margin:0;").append(font(30, 800, INK)).append("line-height:36px;letter-spacing:-0.02em;\">")
              .append(num(counts[i])).append("</p>")
@@ -266,10 +240,10 @@ public final class ReferralNoticeRenderer {
              .append("<p style=\"margin:0 auto;max-width:440px;").append(font(15, 400, INK_2)).append("line-height:22px;\">")
              .append("Your network is already growing. We’ll email you the day Unis opens, and everyone you brought in will be there with you.</p>");
         } else {
-            h.append("<p style=\"margin:0 0 6px;").append(font(22, 800, INK)).append("letter-spacing:-0.02em;\">Watch your network grow</p>")
+            h.append("<p style=\"margin:0 0 6px;").append(font(22, 800, INK)).append("letter-spacing:-0.02em;\">See your network grow</p>")
              .append("<p style=\"margin:0 auto 18px;max-width:440px;").append(font(15, 400, INK_2)).append("line-height:22px;\">")
              .append("Your referrals, their listening this month and what you’ve earned are all in Earnings.</p>");
-            button(h, link(n, "/earnings?tab=referrals"), "Open Unis", ACCENT, "#ffffff");
+            h.append(button(link(n, "/earnings?tab=referrals"), "See your network", th(n), true));
         }
         h.append("</td></tr>");
     }
@@ -285,7 +259,7 @@ public final class ReferralNoticeRenderer {
          .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"").append(CARD)
          .append("\" style=\"background-color:").append(CARD).append(";border:1px solid ").append(LINE).append(";border-radius:20px;\">")
          .append("<tr><td align=\"center\" style=\"padding:24px 22px 24px;\">")
-         .append("<p style=\"margin:0 0 6px;").append(font(13, 700, ACCENT_INK)).append("letter-spacing:0.08em;text-transform:uppercase;\">Keep it going</p>")
+         .append("<p style=\"margin:0 0 6px;").append(font(13, 700, th(n).ink())).append("letter-spacing:0.08em;text-transform:uppercase;\">Keep it going</p>")
          .append("<p style=\"margin:0 auto 16px;max-width:420px;").append(font(15, 400, INK_2)).append("line-height:22px;\">")
          .append("Everyone who joins with your code is Level 1 for you, at 10%. Their invites count for you too.</p>")
          .append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 auto 12px;\"><tr>")
@@ -294,36 +268,21 @@ public final class ReferralNoticeRenderer {
          .append(";font-size:24px;font-weight:700;color:").append(INK).append(";letter-spacing:0.12em;\">")
          .append(esc(code)).append("</td></tr></table>")
          .append("<p style=\"margin:0;").append(font(13, 600, INK_3)).append("\">")
-         .append("<a href=\"").append(attr(joinUrl)).append("\" style=\"color:").append(ACCENT_INK).append(";text-decoration:none;\">")
+         .append("<a href=\"").append(attr(joinUrl)).append("\" style=\"color:").append(th(n).ink()).append(";text-decoration:none;\">")
          .append(esc(shown)).append("</a></p>")
          .append("</td></tr></table></td></tr>");
     }
 
     private static void footer(StringBuilder h, ReferralNotice n) {
-        h.append("<tr><td class=\"px\" align=\"center\" style=\"padding:18px 24px 0;border-top:1px solid ").append(LINE).append(";\">")
-         .append("<p style=\"margin:0 0 10px;").append(font(12, 400, INK_3)).append("line-height:18px;\">")
-         .append("You’re getting this because someone joined Unis through your referral network.</p>")
-         .append("<p style=\"margin:0 0 10px;").append(font(12, 600, INK_3)).append("\">")
-         .append("<a href=\"").append(attr(link(n, "/"))).append("\" style=\"color:").append(INK_2).append(";text-decoration:none;\">Open Unis</a>")
-         .append("&nbsp;&nbsp;&middot;&nbsp;&nbsp;")
-         .append("<a href=\"").append(attr(n.unsubscribeUrl())).append("\" style=\"color:").append(INK_2).append(";text-decoration:underline;\">Unsubscribe</a>")
-         .append("</p>")
-         .append("<p style=\"margin:0;").append(font(11, 400, INK_3)).append("line-height:16px;\">Unis Music Corporation");
-        if (n.postalAddress() != null && !n.postalAddress().isBlank()) {
-            h.append("<br>").append(esc(n.postalAddress()));
-        }
-        h.append("</p></td></tr>");
+        EmailBrand.footer(h, "You’re getting this because someone joined Unis through your referral network.",
+            List.<String[]>of(new String[]{"Open Unis", link(n, "/")}, new String[]{"Unsubscribe", n.unsubscribeUrl()}),
+            n.postalAddress());
     }
 
     // ── Pieces ────────────────────────────────────────────────────────────────
 
-    /** A "bulletproof" button: a padded table cell, so it keeps its shape in every mail app. */
-    private static void button(StringBuilder h, String url, String label, String bg, String fg) {
-        h.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"display:inline-table;\"><tr>")
-         .append("<td bgcolor=\"").append(bg).append("\" style=\"border-radius:999px;background-color:").append(bg).append(";\">")
-         .append("<a href=\"").append(attr(url)).append("\" style=\"display:inline-block;padding:14px 30px;border-radius:999px;")
-         .append(font(16, 700, fg)).append("text-decoration:none;\">").append(esc(label)).append("</a>")
-         .append("</td></tr></table>");
+    private static EmailTheme th(ReferralNotice n) {
+        return EmailTheme.of(n.theme());
     }
 
     private static String link(ReferralNotice n, String path) {

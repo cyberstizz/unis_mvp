@@ -5,8 +5,9 @@ import com.unis.dto.PreRegistrationResponse;
 import com.unis.entity.PreRegistration;
 import com.unis.entity.User;
 import com.unis.repository.PreRegistrationRepository;
-import com.unis.service.email.SimpleEmail;
-import com.unis.service.email.SimpleEmail.Button;
+import com.unis.service.mail.EmailBrand;
+import com.unis.service.mail.EmailLayout;
+import com.unis.service.mail.EmailTheme;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -302,7 +303,7 @@ public class VisitorService {
             if (room <= 0) return;
 
             List<Map<String, Object>> held = jdbc.queryForList(
-                    "SELECT user_id, email, username, visitor_city FROM users "
+                    "SELECT user_id, email, username, visitor_city, theme_preference, referral_code FROM users "
                             + "WHERE visitor = TRUE AND visitor_held = TRUE AND deleted_at IS NULL "
                             + "ORDER BY created_at LIMIT ?", room);
             int letIn = 0;
@@ -316,7 +317,8 @@ public class VisitorService {
                         Timestamp.valueOf(LocalDateTime.now()), id);
                 if (n != 1) continue;
                 letIn++;
-                if (sendYoureIn((String) row.get("email"), (String) row.get("visitor_city"))) emailed++;
+                if (sendYoureIn((String) row.get("email"), (String) row.get("visitor_city"),
+                        (String) row.get("theme_preference"), (String) row.get("referral_code"))) emailed++;
             }
             if (letIn > 0) log.info("[Visitor] action=release_batch let_in={} emailed={}", letIn, emailed);
         } catch (Exception e) {
@@ -324,17 +326,29 @@ public class VisitorService {
         }
     }
 
-    private boolean sendYoureIn(String to, String city) {
+    private boolean sendYoureIn(String to, String city, String theme, String referralCode) {
         if (!email.isConfigured() || blank(to)) return false;
         String place = blank(city) ? "your city" : city;
-        SimpleEmail.Rendered mail = SimpleEmail.render(
-                "You're in on Unis",
-                "You're in, " + place + ".",
-                List.of("Your visitor account is ready. Listen, like, make playlists and message anyone on Unis.",
-                        "Voting opens the day " + place + " does. Every sign-up with your code brings that day closer."),
-                List.of(new Button("Sign in to Unis", appBaseUrl + "/login", true)),
-                "You're getting this because you joined Unis from " + place + ".");
-        return email.send(to, mail.subject(), mail.html(), mail.text(), null, "visitor_access");
+        String artists = blank(city) ? "Awards for local artists" : "Awards for " + city + " artists";
+        EmailLayout mail = EmailLayout.start(appBaseUrl, EmailTheme.of(theme), "You’re in, " + place,
+                        "Listen, like and message now. Voting opens the day " + place + " does.", "Welcome")
+                .intro("Welcome to Unis", "You’re in, " + place + ".",
+                        "Your visitor account is ready. Unis is open in Harlem first, and voting opens the day "
+                                + place + " does.")
+                .twoLists("Open to you now", EmailBrand.UP, List.of("Listen", "Like", "Make playlists", "Message anyone"),
+                        "When " + place + " opens", themeInk(theme), List.of("Vote", artists))
+                .button("Start listening", appBaseUrl + "/login");
+        if (!blank(referralCode)) {
+            mail.codeBox("Bring " + place + " closer", referralCode.trim(),
+                    "Every sign-up with your code brings opening day closer.");
+        }
+        EmailLayout.Rendered out = mail.footer("You got this because you joined Unis from " + place + ".",
+                List.<String[]>of(new String[]{"Open Unis", appBaseUrl + "/"}), null);
+        return email.send(to, out.subject(), out.html(), out.text(), null, "visitor_access");
+    }
+
+    private static String themeInk(String theme) {
+        return EmailTheme.of(theme).ink();
     }
 
     private static boolean blank(String s) {
