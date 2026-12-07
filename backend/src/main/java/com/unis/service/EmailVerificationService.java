@@ -37,7 +37,7 @@ public class EmailVerificationService {
         tokenRepository.save(record);
 
         String verifyUrl = frontendBaseUrl + "/verify-email?token=" + token;
-        emailService.sendVerificationEmail(user.getEmail(), user.getUsername(), verifyUrl);
+        emailService.sendVerificationEmail(user.getEmail(), user.getUsername(), verifyUrl, user.getReferralCode());
     }
 
     /** Verify a token and flip the user's email_verified flag.

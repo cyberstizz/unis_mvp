@@ -191,6 +191,7 @@ public class UserController {
             .role(registered.getRole().toString())
             .signupToken(signupToken)
             .emailVerificationSent(true)
+            .referralCode(registered.getReferralCode())
             .build());
     }
 

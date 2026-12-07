@@ -16,4 +16,6 @@ public class RegisterResponse {
     private String role;
     private String signupToken;          
     private boolean emailVerificationSent;
+    /** The new member's own invite code, for the finish screen. */
+    private String referralCode;
 }

@@ -211,10 +211,12 @@ public class EmailService {
     }
 
     /**
-     * The confirm-your-email email, sent at sign-up. Without a Resend key
-     * (local dev) the link is logged instead.
+     * The confirm-your-email email, sent at sign-up. It carries the new
+     * member's own invite code (null leaves the box out): before launch nobody
+     * can sign in, so this is where they keep it. Without a Resend key (local
+     * dev) the link is logged instead.
      */
-    public void sendVerificationEmail(String toEmail, String username, String verifyUrl) {
+    public void sendVerificationEmail(String toEmail, String username, String verifyUrl, String referralCode) {
         String normalizedEmail = toEmail.toLowerCase();
         if (!isConfigured()) {
             log.info("=== EMAIL VERIFICATION (no Resend key configured) ===");
@@ -223,14 +225,20 @@ public class EmailService {
             log.info("=====================================================");
             return;
         }
-        EmailLayout.Rendered mail = EmailLayout.start(appBaseUrl, EmailTheme.UNIS_BLUE,
+        EmailLayout layout = EmailLayout.start(appBaseUrl, EmailTheme.UNIS_BLUE,
                         "Confirm your email for Unis",
                         "One tap and you’re in. The link works for 24 hours.",
                         "Confirm email")
                 .intro("Welcome to Unis", "Confirm it’s you, " + displayName(username) + ".",
                         "One tap confirms " + normalizedEmail + " and turns your Unis account on.")
                 .button("Confirm my email", verifyUrl)
-                .note("The link works for 24 hours.")
+                .note("The link works for 24 hours.");
+        if (referralCode != null && !referralCode.isBlank()) {
+            layout.codeBox("Your invite code", referralCode,
+                    "Unis is invite-only. Friends join with it at "
+                    + EmailBrand.trimSlash(appBaseUrl).replaceFirst("^https?://", "") + "/join/" + referralCode);
+        }
+        EmailLayout.Rendered mail = layout
                 .steps("Once you’re in", List.of(
                         "Find the artists in your area.",
                         "Like, follow and share the songs you love.",
