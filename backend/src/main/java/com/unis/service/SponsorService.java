@@ -84,6 +84,10 @@ public class SponsorService {
     @Value("${app.frontend.url:https://unismusic.com}")
     private String frontendUrl;
 
+    /** Launch day (UNIS_LAUNCH_DATE). No sponsor week before it can be booked. */
+    @Value("${unis.launch-date:2027-01-01}")
+    private String launchDate;
+
     private volatile Map<String, UUID> areaJurisdictions;
 
     public SponsorService(JdbcTemplate jdbc, StripeApi stripe, FileStorageService files, EmailService email) {
@@ -454,10 +458,17 @@ public class SponsorService {
         return "harlem".equals(area) ? harlemWeekCents : neighborhoodWeekCents;
     }
 
-    /** The next {@link #BOOKABLE_WEEKS} Mondays, starting next Monday (a day for review). */
-    private static List<LocalDate> bookableWeeks() {
+    /**
+     * The next {@link #BOOKABLE_WEEKS} Mondays, starting next Monday (a day for
+     * review), and never before Unis opens: until then the first week on sale is
+     * the first Monday on or after launch day, so nobody pays for a week when no
+     * member can sign in.
+     */
+    private List<LocalDate> bookableWeeks() {
         LocalDate today = LocalDate.now(CommunityShareService.UNIS_ZONE);
         LocalDate first = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+        LocalDate opening = LocalDate.parse(launchDate.trim()).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
+        if (first.isBefore(opening)) first = opening;
         List<LocalDate> weeks = new ArrayList<>();
         for (int i = 0; i < BOOKABLE_WEEKS; i++) weeks.add(first.plusWeeks(i));
         return weeks;
