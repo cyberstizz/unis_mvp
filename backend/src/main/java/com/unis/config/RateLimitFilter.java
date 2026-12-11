@@ -54,6 +54,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         new Rule("resend-verify",  "POST", "/api/auth/resend-verification",          5, HOUR,    Key.IP),
         new Rule("verify-email",   null,   "/api/auth/verify-email",                30, HOUR,    Key.IP),
         new Rule("two-factor",     "POST", "/api/auth/mfa/**",                      20, QUARTER, Key.IP),
+        new Rule("my-code",        "POST", "/api/auth/my-invite-code",              10, MINUTE,  Key.IP),
+        new Rule("my-code-hour",   "POST", "/api/auth/my-invite-code",              60, HOUR,    Key.IP),
+        new Rule("email-code",     "POST", "/api/auth/email-my-invite-code",         5, HOUR,    Key.IP),
 
         // ── Sign-up (fake accounts, free file hosting) ──
         new Rule("register",       "POST", "/api/v1/users/register",                10, HOUR,    Key.IP),

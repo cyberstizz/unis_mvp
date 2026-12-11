@@ -324,6 +324,49 @@ public class EmailService {
                         List.<String[]>of(new String[]{"Open Unis", app + "/"}), null);
     }
 
+    // ═════════════════════════════════════════════════════════════════════════
+    // Your invite code ("Email me my code" on the Coming Soon page)
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /**
+     * The member's own invite code, sent when they ask for it. Never throws.
+     * Without a Resend key (local dev) the code is logged instead.
+     */
+    public void sendInviteCodeEmail(String toEmail, String username, String code, String theme) {
+        if (toEmail == null || toEmail.isBlank() || code == null || code.isBlank()) return;
+        String normalizedEmail = toEmail.trim().toLowerCase();
+        if (!isConfigured()) {
+            log.info("[Email] action=invite_code status=skip reason=not_configured to={} code={}", normalizedEmail, code);
+            return;
+        }
+        try {
+            EmailLayout.Rendered mail = inviteCodeEmail(appBaseUrl, username, code, theme);
+            send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "invite_code");
+        } catch (RuntimeException e) {
+            log.error("[Email] action=invite_code status=error to={} err={}", normalizedEmail, e.getMessage());
+        }
+    }
+
+    /** The invite code email, rendered. */
+    public static EmailLayout.Rendered inviteCodeEmail(String appBaseUrl, String username, String code, String theme) {
+        String app = EmailBrand.trimSlash(appBaseUrl);
+        String shown = app.replaceFirst("^https?://", "") + "/join/" + code;
+        return EmailLayout.start(appBaseUrl, EmailTheme.of(theme),
+                        "Your Unis invite code",
+                        "Here it is: " + code + ". Friends join with it at " + shown + ".",
+                        "Invite code")
+                .intro("Your invite code", "Here’s your code, " + displayName(username) + ".",
+                        "Unis is invite-only, so this code is how your friends get in. Share it, or forward this email.")
+                .codeBox("Your invite code", code, "Friends join at " + shown)
+                .steps("How friends join", List.of(
+                        "They go to " + shown + ". Your code fills itself in.",
+                        "They finish signing up.",
+                        "When the friends you bring in listen, you earn a share."))
+                .paragraph("Didn’t ask for this? You can ignore it. Nothing on your account changed.")
+                .footer("You got this because someone asked for the invite code on this Unis account.",
+                        List.<String[]>of(new String[]{"Open Unis", app + "/"}), null);
+    }
+
     private static String displayName(String name) {
         return name == null || name.isBlank() ? "there" : name.trim();
     }

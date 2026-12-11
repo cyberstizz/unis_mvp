@@ -63,6 +63,12 @@ public class AuthController {
     @Autowired
     private com.unis.service.VisitorService visitorService;
 
+    @Autowired
+    private com.unis.repository.UserRepository userRepository;
+
+    @Autowired
+    private com.unis.service.EmailService emailService;
+
     /**
      * Pre-launch gate on the server. While true, only accounts with an admin
      * role can sign in, so the "Coming soon" page can't be bypassed by calling
@@ -300,6 +306,120 @@ public class AuthController {
             emailVerificationService.resend(email);
         }
         return ResponseEntity.ok(Map.of("message", "If an unverified account exists for this email, a new link has been sent."));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // YOUR INVITE CODE ("Find your invite code" on the Coming Soon page)
+    // For someone who signed up and lost their code. Neither call signs anyone
+    // in: before launch the gate stays shut, and after launch it's a shortcut.
+    // Both are public (/api/auth/** in SecurityConfig) and rate-limited per IP
+    // (RateLimitFilter) and per email (here).
+    // ═════════════════════════════════════════════════════════════════════════
+
+    private static final String CODE_NO_MATCH = "That email and password don't match.";
+
+    /**
+     * POST /api/auth/my-invite-code  {email, password}  →  {username, referralCode}
+     *
+     * The password is checked exactly as sign-in checks it. A wrong one answers
+     * 400, not 401: the web app treats any 401 as "your session ended" and would
+     * sign out whoever is already signed in on that browser.
+     */
+    @PostMapping("/my-invite-code")
+    public ResponseEntity<?> myInviteCode(@RequestBody LoginRequest request) {
+        String email = request == null ? null : request.getEmail();
+        String password = request == null ? null : request.getPassword();
+        if (email == null || email.isBlank() || password == null || password.isEmpty()) {
+            String msg = "Enter the email and password you signed up with.";
+            return ResponseEntity.badRequest().body(Map.of("error", msg, "message", msg));
+        }
+        // Password guessing: 10 tries per 15 minutes per email, whatever the IP.
+        if (!allowForEmail("my-code", email, 10, java.time.Duration.ofMinutes(15))) {
+            String msg = "Too many tries for this account. Please wait 15 minutes and try again.";
+            return ResponseEntity.status(429).body(Map.of("error", msg, "message", msg));
+        }
+        try {
+            Authentication authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, password));
+            UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+            User user = userService.findByEmail(userDetails.getUsername());
+            return codeAnswer(user.getUsername(), user.getReferralCode());
+        } catch (BadCredentialsException e) {
+            // Someone who joined the old waitlist and never signed in has only
+            // a waitlist entry, with its own code and password.
+            try {
+                Optional<PreRegistration> waitlistUser = preRegistrationRepository.findByEmail(email.toLowerCase().trim());
+                if (waitlistUser.isPresent()
+                        && passwordEncoder.matches(password, waitlistUser.get().getPasswordHash())
+                        && !visitorService.hasAccount(waitlistUser.get().getEmail())) {
+                    return codeAnswer(waitlistUser.get().getUsername(), waitlistUser.get().getReferralCode());
+                }
+            } catch (Exception ignored) {
+                // Falls through to the plain answer below.
+            }
+            return ResponseEntity.badRequest().body(Map.of("error", CODE_NO_MATCH, "message", CODE_NO_MATCH));
+        } catch (org.springframework.security.core.AuthenticationException e) {
+            // Suspended or deleted account: the same answer, so nothing is revealed.
+            return ResponseEntity.badRequest().body(Map.of("error", CODE_NO_MATCH, "message", CODE_NO_MATCH));
+        } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger(AuthController.class).error("[Auth] my-invite-code error", e);
+            String msg = "Something went wrong. Please try again.";
+            return ResponseEntity.status(500).body(Map.of("error", msg, "message", msg));
+        }
+    }
+
+    private ResponseEntity<?> codeAnswer(String username, String code) {
+        if (code == null || code.isBlank()) {
+            String msg = "Your account doesn't have an invite code yet. Email support@unismusic.com and we'll sort it out.";
+            return ResponseEntity.status(409).body(Map.of("error", msg, "message", msg));
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("username", username);
+        body.put("referralCode", code);
+        return ResponseEntity.ok(body);
+    }
+
+    /**
+     * POST /api/auth/email-my-invite-code  {email}
+     *
+     * Emails the account's code to that address. Always the same answer,
+     * whether or not the email has an account, so this can't be used to find
+     * out who has signed up; the email goes out in the background for the
+     * same reason (an answer that took longer would give it away).
+     */
+    @PostMapping("/email-my-invite-code")
+    public ResponseEntity<?> emailMyInviteCode(@RequestBody Map<String, String> request) {
+        String email = request == null ? null : request.get("email");
+        if (email == null || email.isBlank()) {
+            String msg = "Enter the email you signed up with.";
+            return ResponseEntity.badRequest().body(Map.of("error", msg, "message", msg));
+        }
+        String normalized = email.trim().toLowerCase();
+        // Max 3 of these emails per address per hour; the answer stays the same.
+        if (allowForEmail("email-code", normalized, 3, java.time.Duration.ofHours(1))) {
+            java.util.concurrent.CompletableFuture.runAsync(() -> sendCodeEmail(normalized));
+        }
+        return ResponseEntity.ok(Map.of("message", "If that email has a Unis account, your code is on its way."));
+    }
+
+    private void sendCodeEmail(String email) {
+        try {
+            Optional<User> user = userRepository.findActiveByEmail(email);
+            if (user.isPresent()) {
+                User u = user.get();
+                if (u.getReferralCode() != null && !u.getReferralCode().isBlank()) {
+                    emailService.sendInviteCodeEmail(u.getEmail(), u.getUsername(), u.getReferralCode(), u.getThemePreference());
+                }
+                return;
+            }
+            Optional<PreRegistration> waitlistUser = preRegistrationRepository.findByEmail(email);
+            if (waitlistUser.isPresent() && waitlistUser.get().getReferralCode() != null) {
+                emailService.sendInviteCodeEmail(waitlistUser.get().getEmail(), waitlistUser.get().getUsername(),
+                        waitlistUser.get().getReferralCode(), null);
+            }
+        } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger(AuthController.class).error("[Auth] email-my-invite-code error: {}", e.getMessage());
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════════
