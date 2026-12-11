@@ -223,6 +223,15 @@ public class PlaylistController {
         return ResponseEntity.ok(playlistService.discoverPlaylists(jurisdictionId));
     }
 
+    /** Public playlists from a place (Discover's "Playlists from …" shelf). */
+    @GetMapping("/place/{jurisdictionId}")
+    public ResponseEntity<List<PlaylistSummaryResponse>> playlistsFromPlace(
+            @PathVariable UUID jurisdictionId,
+            @RequestParam(defaultValue = "10") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        return ResponseEntity.ok(playlistService.playlistsFromPlace(jurisdictionId, limit, offset));
+    }
+
     @GetMapping("/community/{jurisdictionId}")
     public ResponseEntity<List<PlaylistSummaryResponse>> getCommunityPlaylists(
             @PathVariable UUID jurisdictionId) {

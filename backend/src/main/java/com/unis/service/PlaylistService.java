@@ -575,6 +575,20 @@ public class PlaylistService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Public playlists from a place, for the Discover page: community playlists
+     * set to the place plus public playlists made by people who live there.
+     * Paged; limit is clamped to 1–50.
+     */
+    @Transactional(readOnly = true)
+    public List<PlaylistSummaryResponse> playlistsFromPlace(UUID jurisdictionId, int limit, int offset) {
+        int lim = Math.max(1, Math.min(50, limit));
+        int off = Math.max(0, offset);
+        return playlistRepository.findPublicFromPlace(jurisdictionId, lim, off).stream()
+                .map(this::toSummaryResponse)
+                .collect(Collectors.toList());
+    }
+
     public List<PlaylistSummaryResponse> getCommunityPlaylists(UUID jurisdictionId) {
         return playlistRepository.findCommunityByJurisdiction(jurisdictionId).stream()
                 .map(this::toSummaryResponse)

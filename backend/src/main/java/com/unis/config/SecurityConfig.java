@@ -162,6 +162,7 @@ public class SecurityConfig {
                 // ===== PLAYLIST — PUBLIC DISCOVERY =====
                 .requestMatchers(HttpMethod.GET, "/api/v1/playlists/discover").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/playlists/community/*").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/playlists/place/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/playlists/official").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/playlists/search").permitAll()
                 // Individual playlist + sub-resources (visibility enforced in service layer)

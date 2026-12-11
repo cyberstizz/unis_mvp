@@ -30,6 +30,31 @@ public interface PlaylistRepository extends JpaRepository<Playlist, UUID> {
            "AND p.jurisdiction.jurisdictionId = :jId ORDER BY p.followerCount DESC")
     List<Playlist> findPublicByJurisdiction(@Param("jId") UUID jurisdictionId);
 
+    // --- Discovery: public playlists FROM a place (Discover page, Dec 2026) ---
+    // A public playlist belongs to a place when it was set to that place
+    // (community playlists), or, when it has no place of its own, when the
+    // person who made it lives there. Rolls the place's sub-areas up (Harlem
+    // = Uptown + Downtown). Empty playlists and deleted makers are left out.
+    @Query(value =
+        "WITH RECURSIVE tree AS ( " +
+        "  SELECT jurisdiction_id FROM jurisdictions WHERE jurisdiction_id = :jId " +
+        "  UNION ALL " +
+        "  SELECT j.jurisdiction_id FROM jurisdictions j " +
+        "  JOIN tree t ON j.parent_jurisdiction_id = t.jurisdiction_id " +
+        ") " +
+        "SELECT p.* FROM playlist p " +
+        "LEFT JOIN users u ON u.user_id = p.created_by " +
+        "WHERE p.visibility = 'public' AND p.deleted_at IS NULL AND p.song_count > 0 " +
+        "AND (u.user_id IS NULL OR u.deleted_at IS NULL) " +
+        "AND ( p.jurisdiction_id IN (SELECT jurisdiction_id FROM tree) " +
+        "   OR (p.jurisdiction_id IS NULL AND u.jurisdiction_id IN (SELECT jurisdiction_id FROM tree)) ) " +
+        "ORDER BY p.follower_count DESC, p.song_count DESC, p.updated_at DESC " +
+        "LIMIT :lim OFFSET :off",
+        nativeQuery = true)
+    List<Playlist> findPublicFromPlace(@Param("jId") UUID jurisdictionId,
+                                       @Param("lim") int limit,
+                                       @Param("off") int offset);
+
     // --- Discovery: all public playlists (global browse) ---
     @Query("SELECT p FROM Playlist p WHERE p.visibility = 'public' AND p.deletedAt IS NULL " +
            "ORDER BY p.followerCount DESC")
