@@ -171,7 +171,7 @@ public class AwardCardService {
         String picture = absolute(song ? (String) r.get("artworkUrl") : (String) r.get("photoUrl"));
 
         List<String[]> links = new ArrayList<>();
-        links.add(new String[]{"Email settings", base() + "/artistDashboard#settings"});
+        links.add(new String[]{"Manage emails", base() + "/artistDashboard#settings"});
         if (unsubscribeUrl != null) links.add(new String[]{"Unsubscribe", unsubscribeUrl});
 
         EmailLayout.Rendered mail = EmailLayout.start(base(), EmailTheme.of((String) r.get("theme")), subject,

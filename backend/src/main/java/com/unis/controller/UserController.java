@@ -4,7 +4,10 @@ import com.unis.dto.UserDto;
 import com.unis.dto.ProfileSummaryDto;
 import com.unis.util.SecurityUtils;
 import com.unis.dto.RegisterResponse;
+import com.unis.service.EmailService;
 import com.unis.service.EmailVerificationService;
+import com.unis.service.mail.EmailSettingsPage;
+import com.unis.service.mail.EmailTheme;
 import com.unis.service.SignupUploadService;
 
 import org.slf4j.Logger;
@@ -23,6 +26,7 @@ import com.unis.entity.Song;
 import com.unis.service.UserService;
 import com.unis.service.FileStorageService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -68,6 +72,12 @@ public class UserController {
     private FollowRepository followRepository;
 
     @Autowired private EmailVerificationService emailVerificationService;
+
+    @Autowired private EmailService emailService;
+
+    /** The web app: the unsubscribe page's logo comes from it. */
+    @Value("${unis.app-base-url:${app.frontend.url:https://unismusic.com}}")
+    private String appBaseUrl;
 
     @Autowired private SignupUploadService signupUploadService;
 
@@ -264,6 +274,9 @@ public class UserController {
         }
         User updated = userService.updatePassword(userId, dto.getOldPassword(), dto.getNewPassword());
 
+        // Tell them it changed, in case it wasn't them. Never throws.
+        emailService.sendPasswordChangedEmail(updated.getEmail(), updated.getUsername(), updated.getThemePreference());
+
         // A new password signs the account out everywhere (a stolen session
         // dies with the old password). This device gets a fresh session so the
         // person isn't bounced to the sign-in page; the apps store "token".
@@ -331,57 +344,46 @@ public class UserController {
     public ResponseEntity<String> unsubscribePage(@RequestParam("token") UUID token) {
         // The form posts back to this same address (token included); nothing
         // from the request is written into the page.
-        String body = unsubscribeHtml(
+        return htmlPage(EmailSettingsPage.html(appBaseUrl, themeFor(token),
             "Unsubscribe from Unis emails?",
             "You'll stop getting the Sunday email and other Unis updates. You can turn them back on any time in Settings.",
-            "<form method=\"post\">"
-                + "<input type=\"hidden\" name=\"List-Unsubscribe\" value=\"One-Click\">"
-                + "<button type=\"submit\">Unsubscribe</button>"
-                + "</form>");
-        return htmlPage(body);
+            "Unsubscribe", "Keep my emails", appHome(), false));
     }
 
     @PostMapping("/unsubscribe")
     public ResponseEntity<String> unsubscribe(@RequestParam("token") UUID token) {
+        EmailTheme theme = themeFor(token);
         boolean ok = userService.unsubscribeByToken(token);
         String body = ok
-            ? unsubscribeHtml("You're unsubscribed",
-                "You won't get Unis emails anymore. Changed your mind? Turn them back on in Settings.", "")
-            : unsubscribeHtml("This link doesn't work",
-                "This unsubscribe link is invalid. You can turn emails off in Settings instead.", "");
+            ? EmailSettingsPage.html(appBaseUrl, theme, "You're unsubscribed",
+                "You won't get Unis emails anymore. Changed your mind? Turn them back on in Settings.",
+                null, "Open Unis", appHome(), true)
+            : EmailSettingsPage.html(appBaseUrl, theme, "This link doesn't work",
+                "This unsubscribe link is invalid. You can turn emails off in Settings instead.",
+                null, "Open Unis", appHome(), false);
         return htmlPage(body);
     }
 
-    private static ResponseEntity<String> htmlPage(String body) {
+    /** The reader's theme, from the token in their link; Unis blue when it matches nobody. */
+    private EmailTheme themeFor(UUID token) {
+        return EmailTheme.of(userRepository.findByUnsubscribeToken(token)
+            .map(User::getThemePreference).orElse(null));
+    }
+
+    private String appHome() {
+        return (appBaseUrl == null ? "" : appBaseUrl.replaceAll("/+$", "")) + "/";
+    }
+
+    private ResponseEntity<String> htmlPage(String body) {
         return ResponseEntity.ok()
             .header("Content-Type", "text/html; charset=UTF-8")
-            // A plain page: no scripts at all, the form may only post back here,
-            // and no other site may frame it.
-            .header("Content-Security-Policy",
-                "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            // A plain page: no scripts at all, the logo is the only thing it
+            // loads (from the web app), the form may only post back here, and
+            // no other site may frame it.
+            .header("Content-Security-Policy", EmailSettingsPage.contentSecurityPolicy(appBaseUrl))
             .header("Cache-Control", "no-store")
             .header("Referrer-Policy", "no-referrer")
             .body(body);
-    }
-
-    private static String unsubscribeHtml(String title, String text, String action) {
-        return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-            + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            + "<meta name=\"robots\" content=\"noindex\">"
-            + "<title>Unis email settings</title>"
-            + "<style>"
-            + "body{margin:0;background:#0b0d12;color:#f4f6fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;}"
-            + "main{max-width:440px;margin:0 auto;padding:64px 24px;text-align:center;}"
-            + ".mark{font-weight:800;letter-spacing:.18em;font-size:14px;color:#6b8aff;margin:0 0 28px;}"
-            + "h1{font-size:22px;margin:0 0 12px;}"
-            + "p{color:#9aa3b2;font-size:15px;line-height:1.5;margin:0 0 28px;}"
-            + "button{font:inherit;font-weight:700;font-size:15px;color:#fff;background:#2952cc;border:0;border-radius:10px;padding:13px 28px;cursor:pointer;}"
-            + "</style></head><body><main>"
-            + "<p class=\"mark\">UNIS</p>"
-            + "<h1>" + title + "</h1>"
-            + "<p>" + text + "</p>"
-            + action
-            + "</main></body></html>";
     }
 
     // GET /api/v1/users/artist/{id} (page 10 artist page)

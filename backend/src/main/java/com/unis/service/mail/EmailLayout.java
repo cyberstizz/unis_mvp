@@ -6,9 +6,10 @@ import static com.unis.service.mail.EmailBrand.*;
 
 /**
  * Builds one Unis email from ready-made blocks, in the shared look
- * (EmailBrand): the logo header, a heading, text, buttons, cards and the
- * footer. Used by every email that isn't the Sunday, referral or release
- * email (those draw their own sections on the same page and pieces).
+ * (EmailBrand): the themed logo header, a heading, text, buttons, cards and
+ * the footer. Used by every email that isn't the Sunday, referral or release
+ * email (those draw their own sections on the same page and pieces). A kicker
+ * that names Unis ("Welcome to Unis") shows the logo in place of the word.
  *
  * <p>Callers pass plain text, never HTML; everything is escaped here. The
  * plain-text part is written alongside the HTML.
@@ -24,12 +25,16 @@ import static com.unis.service.mail.EmailBrand.*;
  */
 public final class EmailLayout {
 
+    /** Outlook's width for each of two buttons side by side: half the column less the gap. */
+    private static final int HALF = (COLUMN_INNER - 10) / 2;
+
     /** A finished email: subject, inbox preview, HTML and plain-text parts. */
     public record Rendered(String subject, String preheader, String html, String text) {}
 
     private final String subject;
     private final String preheader;
     private final EmailTheme theme;
+    private final String app;
     private final StringBuilder h = new StringBuilder(10_000);
     private final StringBuilder t = new StringBuilder(1_500);
 
@@ -37,9 +42,9 @@ public final class EmailLayout {
         this.subject = subject;
         this.preheader = preheader;
         this.theme = theme == null ? EmailTheme.UNIS_BLUE : theme;
-        String app = trimSlash(appBaseUrl);
+        this.app = trimSlash(appBaseUrl);
         EmailBrand.open(h, subject, preheader, "");
-        EmailBrand.header(h, app, app + "/", label);
+        EmailBrand.header(h, app, app + "/", label, this.theme);
     }
 
     public static EmailLayout start(String appBaseUrl, EmailTheme theme, String subject, String preheader, String label) {
@@ -48,14 +53,17 @@ public final class EmailLayout {
 
     // ── Words ────────────────────────────────────────────────────────────────
 
-    /** The opening: a small serif kicker (may be null), the heading, and a lead paragraph (may be null). */
+    /**
+     * The opening: a small serif kicker (may be null; "Unis" in it is drawn as
+     * the logo), the heading, and a lead paragraph (may be null).
+     */
     public EmailLayout intro(String kicker, String heading, String lede) {
         return intro(kicker, heading, lede, false);
     }
 
     public EmailLayout intro(String kicker, String heading, String lede, boolean centered) {
         row(22, centered);
-        if (kicker != null && !kicker.isBlank()) h.append(EmailBrand.kicker(kicker, theme));
+        if (kicker != null && !kicker.isBlank()) h.append(EmailBrand.kicker(kicker, theme, app));
         h.append("<h1 class=\"h1\" style=\"margin:0 0 12px;").append(font(32, 800, INK))
          .append("line-height:38px;letter-spacing:-0.03em;\">").append(esc(heading)).append("</h1>");
         if (lede != null && !lede.isBlank()) {
@@ -122,9 +130,9 @@ public final class EmailLayout {
         row(18, false);
         h.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>")
          .append("<td class=\"half\" width=\"50%\" valign=\"top\" style=\"width:50%;padding:0 5px 0 0;\">")
-         .append(EmailBrand.button(url, label, theme, true)).append("</td>")
+         .append(EmailBrand.button(url, label, theme, true, HALF)).append("</td>")
          .append("<td class=\"half\" width=\"50%\" valign=\"top\" style=\"width:50%;padding:0 0 0 5px;\">")
-         .append(EmailBrand.outlineButton(secondUrl, secondLabel, true)).append("</td>")
+         .append(EmailBrand.outlineButton(secondUrl, secondLabel, true, HALF)).append("</td>")
          .append("</tr></table>");
         end();
         t.append(label).append(": ").append(url).append("\n");
@@ -318,7 +326,8 @@ public final class EmailLayout {
 
     /**
      * The footer, then the finished email. {@code links}: label / url pairs
-     * ("Unsubscribe" is underlined); {@code postalAddress} may be blank.
+     * ("Unsubscribe" is underlined); {@code postalAddress} may be blank, and
+     * then the configured mailing address is used.
      */
     public Rendered footer(String why, List<String[]> links, String postalAddress) {
         EmailBrand.footer(h, why, links, postalAddress);

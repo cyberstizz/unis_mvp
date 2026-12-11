@@ -82,9 +82,9 @@ public final class WeeklyDigestRenderer {
 
     // ── Sections ──────────────────────────────────────────────────────────────
 
-    /** The Unis logo (EmailBrand, shared with the referral email) and the week. */
+    /** The Unis logo in the reader's theme (EmailBrand, shared with every email) and the week. */
     private static void header(StringBuilder h, WeeklyDigest d) {
-        EmailBrand.header(h, d.appBaseUrl(), link(d, "/"), d.weekLabel());
+        EmailBrand.header(h, d.appBaseUrl(), link(d, "/"), d.weekLabel(), th(d));
     }
 
     private static void intro(StringBuilder h, WeeklyDigest d, boolean live, boolean tonight) {
@@ -102,7 +102,7 @@ public final class WeeklyDigestRenderer {
         }
 
         h.append("<tr><td class=\"px\" style=\"padding:0 24px 22px;\">")
-         .append(kicker("Sunday on Unis", th(d)))
+         .append(kicker("Sunday on Unis", th(d), d.appBaseUrl()))
          .append("<h1 class=\"h1\" style=\"margin:0 0 12px;").append(font(32, 800, INK))
          .append("line-height:38px;letter-spacing:-0.03em;\">").append(esc(headline)).append("</h1>")
          .append("<p style=\"margin:0;").append(font(16, 400, INK_2)).append("line-height:24px;\">").append(esc(lede)).append("</p>")
@@ -307,7 +307,9 @@ public final class WeeklyDigestRenderer {
     private static void footer(StringBuilder h, WeeklyDigest d) {
         EmailBrand.footer(h,
             "You’re getting this because you’re part of Unis in " + d.areaName() + ". It arrives Sunday mornings.",
-            List.<String[]>of(new String[]{"Open Unis", link(d, "/")}, new String[]{"Unsubscribe", d.unsubscribeUrl()}),
+            List.<String[]>of(new String[]{"Open Unis", link(d, "/")},
+                new String[]{"Manage emails", settingsUrl(d)},
+                new String[]{"Unsubscribe", d.unsubscribeUrl()}),
             d.postalAddress());
     }
 
@@ -374,6 +376,11 @@ public final class WeeklyDigestRenderer {
 
     private static EmailTheme th(WeeklyDigest d) {
         return EmailTheme.of(d.theme());
+    }
+
+    /** Where the reader turns emails on and off: their own settings, no tracking tags (they'd land in the #anchor). */
+    private static String settingsUrl(WeeklyDigest d) {
+        return trimSlash(d.appBaseUrl()) + (d.recipientIsArtist() ? "/artistDashboard#settings" : "/profile#settings");
     }
 
     private static String link(WeeklyDigest d, String path) {
@@ -458,9 +465,11 @@ public final class WeeklyDigestRenderer {
             t.append("Be the first vote this week: ");
         }
         t.append(link(d, "/voteawards")).append("\n\n");
+        t.append("Manage emails: ").append(settingsUrl(d)).append("\n");
         t.append("Unsubscribe: ").append(d.unsubscribeUrl()).append("\n");
         t.append("Unis Music Corporation");
-        if (d.postalAddress() != null && !d.postalAddress().isBlank()) t.append(", ").append(d.postalAddress());
+        String address = EmailBrand.postalAddress(d.postalAddress());
+        if (!address.isBlank()) t.append(", ").append(address);
         t.append("\n");
         return t.toString();
     }

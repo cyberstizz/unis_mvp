@@ -13,8 +13,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -38,6 +42,20 @@ public class EmailService {
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private static final ObjectMapper mapper = new ObjectMapper();
+
+    /** Unis is a New York company: times in emails are New York times. */
+    private static final ZoneId EASTERN = ZoneId.of("America/New_York");
+    private static final DateTimeFormatter CHANGED_AT = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a", Locale.US);
+
+    /**
+     * The mailing address every email footer shows (UNIS_MAIL_POSTAL_ADDRESS in
+     * Railway). Handed to EmailBrand once at startup, so emails built anywhere
+     * get it without passing it around.
+     */
+    @Value("${unis.mail.postal-address:}")
+    public void setPostalAddress(String postalAddress) {
+        EmailBrand.setDefaultPostalAddress(postalAddress);
+    }
 
     /** "Unis <hello@unismusic.com>": inboxes show the name, not the bare address. */
     private String from() {
@@ -169,17 +187,17 @@ public class EmailService {
     }
 
     // ═════════════════════════════════════════════════════════════════════════
-    // Security emails: confirm email and password reset
+    // Security emails: confirm email, password reset, password changed
     // ═════════════════════════════════════════════════════════════════════════
-    // Always Unis blue (EmailTheme.UNIS_BLUE), whatever the reader's theme:
-    // people should recognise these at a glance. No unsubscribe link, because
-    // they send even when email updates are off.
+    // Drawn in the reader's own theme (users.theme_preference; at sign-up, the
+    // one they just picked), logo included. No unsubscribe link: they send even
+    // when email updates are off. The rendering is static so tests can read it.
 
     /**
      * The password reset email. Without a Resend key (local dev) the link is
      * logged instead.
      */
-    public void sendResetEmail(String toEmail, String username, String resetUrl) {
+    public void sendResetEmail(String toEmail, String username, String resetUrl, String theme) {
         String normalizedEmail = toEmail.toLowerCase();
         if (!isConfigured()) {
             log.info("=== PASSWORD RESET EMAIL (no Resend key configured) ===");
@@ -188,9 +206,58 @@ public class EmailService {
             log.info("========================================================");
             return;
         }
+        EmailLayout.Rendered mail = resetEmail(appBaseUrl, username, resetUrl, theme);
+        if (!send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "password_reset")) {
+            log.info("FALLBACK RESET URL: {}", resetUrl);
+        }
+    }
+
+    /**
+     * The confirm-your-email email, sent at sign-up. It carries the new
+     * member's own invite code (null leaves the box out): before launch nobody
+     * can sign in, so this is where they keep it. Without a Resend key (local
+     * dev) the link is logged instead.
+     */
+    public void sendVerificationEmail(String toEmail, String username, String verifyUrl, String referralCode, String theme) {
+        String normalizedEmail = toEmail.toLowerCase();
+        if (!isConfigured()) {
+            log.info("=== EMAIL VERIFICATION (no Resend key configured) ===");
+            log.info("To: {}", normalizedEmail);
+            log.info("URL: {}", verifyUrl);
+            log.info("=====================================================");
+            return;
+        }
+        EmailLayout.Rendered mail = verificationEmail(appBaseUrl, normalizedEmail, username, verifyUrl, referralCode, theme);
+        if (!send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "verify_email")) {
+            log.info("FALLBACK VERIFY URL: {}", verifyUrl);
+        }
+    }
+
+    /**
+     * "Your password was changed": sent after every password change, from
+     * Settings or from a reset link. If it wasn't them, it points them to a
+     * reset. Never throws, so a failed send never undoes the change.
+     */
+    public void sendPasswordChangedEmail(String toEmail, String username, String theme) {
+        if (toEmail == null || toEmail.isBlank()) return;
+        String normalizedEmail = toEmail.trim().toLowerCase();
+        if (!isConfigured()) {
+            log.info("[Email] action=password_changed status=skip reason=not_configured to={}", normalizedEmail);
+            return;
+        }
+        try {
+            EmailLayout.Rendered mail = passwordChangedEmail(appBaseUrl, username, theme, ZonedDateTime.now(EASTERN));
+            send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "password_changed");
+        } catch (RuntimeException e) {
+            log.error("[Email] action=password_changed status=error to={} err={}", normalizedEmail, e.getMessage());
+        }
+    }
+
+    /** The password reset email, rendered. */
+    public static EmailLayout.Rendered resetEmail(String appBaseUrl, String username, String resetUrl, String theme) {
         String name = displayName(username);
         String handle = username == null || username.isBlank() ? "your account" : "@" + username.trim();
-        EmailLayout.Rendered mail = EmailLayout.start(appBaseUrl, EmailTheme.UNIS_BLUE,
+        return EmailLayout.start(appBaseUrl, EmailTheme.of(theme),
                         "Reset your Unis password",
                         "This link works for 1 hour. Didn’t ask? Ignore this email and nothing changes.",
                         "Password reset")
@@ -205,32 +272,17 @@ public class EmailService {
                 .footer("You got this because someone asked to reset the password on your Unis account. "
                         + "Security emails like this one send even when email updates are off.",
                         List.<String[]>of(new String[]{"Open Unis", EmailBrand.trimSlash(appBaseUrl) + "/"}), null);
-        if (!send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "password_reset")) {
-            log.info("FALLBACK RESET URL: {}", resetUrl);
-        }
     }
 
-    /**
-     * The confirm-your-email email, sent at sign-up. It carries the new
-     * member's own invite code (null leaves the box out): before launch nobody
-     * can sign in, so this is where they keep it. Without a Resend key (local
-     * dev) the link is logged instead.
-     */
-    public void sendVerificationEmail(String toEmail, String username, String verifyUrl, String referralCode) {
-        String normalizedEmail = toEmail.toLowerCase();
-        if (!isConfigured()) {
-            log.info("=== EMAIL VERIFICATION (no Resend key configured) ===");
-            log.info("To: {}", normalizedEmail);
-            log.info("URL: {}", verifyUrl);
-            log.info("=====================================================");
-            return;
-        }
-        EmailLayout layout = EmailLayout.start(appBaseUrl, EmailTheme.UNIS_BLUE,
+    /** The confirm-your-email email, rendered. */
+    public static EmailLayout.Rendered verificationEmail(String appBaseUrl, String email, String username, String verifyUrl,
+                                                         String referralCode, String theme) {
+        EmailLayout layout = EmailLayout.start(appBaseUrl, EmailTheme.of(theme),
                         "Confirm your email for Unis",
                         "One tap and you’re in. The link works for 24 hours.",
                         "Confirm email")
                 .intro("Welcome to Unis", "Confirm it’s you, " + displayName(username) + ".",
-                        "One tap confirms " + normalizedEmail + " and turns your Unis account on.")
+                        "One tap confirms " + email + " and turns your Unis account on.")
                 .button("Confirm my email", verifyUrl)
                 .note("The link works for 24 hours.");
         if (referralCode != null && !referralCode.isBlank()) {
@@ -238,18 +290,38 @@ public class EmailService {
                     "Unis is invite-only. Friends join with it at "
                     + EmailBrand.trimSlash(appBaseUrl).replaceFirst("^https?://", "") + "/join/" + referralCode);
         }
-        EmailLayout.Rendered mail = layout
+        return layout
                 .steps("Once you’re in", List.of(
                         "Find the artists in your area.",
                         "Like, follow and share the songs you love.",
                         "Share your code. You earn a share when friends listen."))
                 .linkFallback(verifyUrl)
                 .paragraph("Didn’t make a Unis account? Ignore this email and nothing happens.")
-                .footer("You got this because this address was used to make a Unis account.",
+                .footer("You got this because this address was used to make a Unis account. "
+                        + "Security emails like this one send even when email updates are off.",
                         List.<String[]>of(new String[]{"Open Unis", EmailBrand.trimSlash(appBaseUrl) + "/"}), null);
-        if (!send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "verify_email")) {
-            log.info("FALLBACK VERIFY URL: {}", verifyUrl);
-        }
+    }
+
+    /** "Your password was changed", rendered, for a change at {@code at} (shown in New York time). */
+    public static EmailLayout.Rendered passwordChangedEmail(String appBaseUrl, String username, String theme, ZonedDateTime at) {
+        String app = EmailBrand.trimSlash(appBaseUrl);
+        String name = displayName(username);
+        String handle = username == null || username.isBlank() ? "your Unis account" : "@" + username.trim();
+        String when = CHANGED_AT.format(at.withZoneSameInstant(EASTERN)) + " ET";
+        return EmailLayout.start(appBaseUrl, EmailTheme.of(theme),
+                        "Your Unis password was changed",
+                        "Was this you? Then you’re all set. If not, reset your password now.",
+                        "Security")
+                .intro("Password changed", "Your password was changed, " + name + ".",
+                        "The password for " + handle + " changed on " + when + ". You’ve been signed out on your other devices.")
+                .callout("✓", EmailBrand.UP, "Was this you?", "You’re all set. There’s nothing else to do.")
+                .callout("!", "#ff8a8a", "Wasn’t you?", "Someone may have your old password. Reset it now to lock them out.")
+                .button("Reset my password", app + "/login")
+                .note("On the sign-in page, tap Forgot password.")
+                .paragraph("Unis will never ask for your password by email, text or DM.")
+                .footer("You got this because the password on your Unis account changed. "
+                        + "Security emails like this one send even when email updates are off.",
+                        List.<String[]>of(new String[]{"Open Unis", app + "/"}), null);
     }
 
     private static String displayName(String name) {

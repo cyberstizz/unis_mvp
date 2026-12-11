@@ -49,7 +49,7 @@ public final class ReferralNoticeRenderer {
             + ".tilenum{font-size:26px!important;}"
             + ".code{font-size:20px!important;letter-spacing:0.08em!important;}");
 
-        EmailBrand.header(h, n.appBaseUrl(), link(n, "/"), "New in your network");
+        EmailBrand.header(h, n.appBaseUrl(), link(n, "/"), "New in your network", th(n));
         hero(h, n);
         boost(h, n);
         notes(h, n);

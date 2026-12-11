@@ -1,7 +1,12 @@
 package com.unis.controller;
 
+import com.unis.entity.User;
+import com.unis.repository.UserRepository;
 import com.unis.service.ReleaseAlertService;
+import com.unis.service.mail.EmailSettingsPage;
+import com.unis.service.mail.EmailTheme;
 import com.unis.util.SecurityUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,9 +35,15 @@ import java.util.UUID;
 public class ReleaseAlertController {
 
     private final ReleaseAlertService alerts;
+    private final UserRepository users;
 
-    public ReleaseAlertController(ReleaseAlertService alerts) {
+    /** The web app: the unsubscribe page's logo comes from it. */
+    @Value("${unis.app-base-url:${app.frontend.url:https://unismusic.com}}")
+    private String appBaseUrl;
+
+    public ReleaseAlertController(ReleaseAlertService alerts, UserRepository users) {
         this.alerts = alerts;
+        this.users = users;
     }
 
     @GetMapping
@@ -94,44 +105,37 @@ public class ReleaseAlertController {
 
     @GetMapping("/unsubscribe")
     public ResponseEntity<String> unsubscribePage(@RequestParam("token") UUID token) {
-        return page("Stop release emails?",
+        return page(EmailSettingsPage.html(appBaseUrl, themeFor(token), "Stop release emails?",
             "You'll stop getting emails when artists you follow drop new music. You'll still see it in Unis, and you can turn the emails back on in Settings.",
-            "<form method=\"post\"><input type=\"hidden\" name=\"List-Unsubscribe\" value=\"One-Click\">"
-                + "<button type=\"submit\">Stop release emails</button></form>");
+            "Stop release emails", "Keep my emails", appHome(), false));
     }
 
     @PostMapping("/unsubscribe")
     public ResponseEntity<String> unsubscribe(@RequestParam("token") UUID token) {
+        EmailTheme theme = themeFor(token);
         boolean ok = alerts.unsubscribeByToken(token);
-        return ok
-            ? page("Release emails are off",
-                "You won't get emails about new music anymore. Changed your mind? Turn them back on in Settings.", "")
-            : page("This link doesn't work",
-                "This unsubscribe link is invalid. You can turn release emails off in Settings instead.", "");
+        return page(ok
+            ? EmailSettingsPage.html(appBaseUrl, theme, "Release emails are off",
+                "You won't get emails about new music anymore. Changed your mind? Turn them back on in Settings.",
+                null, "Open Unis", appHome(), true)
+            : EmailSettingsPage.html(appBaseUrl, theme, "This link doesn't work",
+                "This unsubscribe link is invalid. You can turn release emails off in Settings instead.",
+                null, "Open Unis", appHome(), false));
     }
 
-    private static ResponseEntity<String> page(String title, String text, String action) {
-        String body = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-            + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            + "<meta name=\"robots\" content=\"noindex\">"
-            + "<title>Unis email settings</title>"
-            + "<style>"
-            + "body{margin:0;background:#0b0d12;color:#f4f6fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;}"
-            + "main{max-width:440px;margin:0 auto;padding:64px 24px;text-align:center;}"
-            + ".mark{font-weight:800;letter-spacing:.18em;font-size:14px;color:#6b8aff;margin:0 0 28px;}"
-            + "h1{font-size:22px;margin:0 0 12px;}"
-            + "p{color:#9aa3b2;font-size:15px;line-height:1.5;margin:0 0 28px;}"
-            + "button{font:inherit;font-weight:700;font-size:15px;color:#fff;background:#2952cc;border:0;border-radius:10px;padding:13px 28px;cursor:pointer;}"
-            + "</style></head><body><main>"
-            + "<p class=\"mark\">UNIS</p>"
-            + "<h1>" + title + "</h1>"
-            + "<p>" + text + "</p>"
-            + action
-            + "</main></body></html>";
+    /** The reader's theme, from the token in their link; Unis blue when it matches nobody. */
+    private EmailTheme themeFor(UUID token) {
+        return EmailTheme.of(users.findByUnsubscribeToken(token).map(User::getThemePreference).orElse(null));
+    }
+
+    private String appHome() {
+        return (appBaseUrl == null ? "" : appBaseUrl.replaceAll("/+$", "")) + "/";
+    }
+
+    private ResponseEntity<String> page(String body) {
         return ResponseEntity.ok()
             .header("Content-Type", "text/html; charset=UTF-8")
-            .header("Content-Security-Policy",
-                "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            .header("Content-Security-Policy", EmailSettingsPage.contentSecurityPolicy(appBaseUrl))
             .header("Cache-Control", "no-store")
             .header("Referrer-Policy", "no-referrer")
             .body(body);

@@ -67,7 +67,7 @@ public class PasswordResetService {
         String resetUrl = frontendBaseUrl + "/reset-password?token=" + token;
 
         // Send email (falls back to console if Resend key not configured)
-        emailService.sendResetEmail(user.getEmail(), user.getUsername(), resetUrl);
+        emailService.sendResetEmail(user.getEmail(), user.getUsername(), resetUrl, user.getThemePreference());
     }
 
     /**
@@ -103,6 +103,9 @@ public class PasswordResetService {
         // Sign out every device: whoever had the old password (or a session
         // made with it) is out. The person signs in again with the new one.
         sessionService.endAllSessions(user.getUserId());
+
+        // Tell them it changed, in case it wasn't them. Never throws.
+        emailService.sendPasswordChangedEmail(user.getEmail(), user.getUsername(), user.getThemePreference());
     }
 
     /**

@@ -46,10 +46,10 @@ public final class ReleaseAlertEmail {
 
         StringBuilder h = new StringBuilder(12_000);
         EmailBrand.open(h, subject, preheader, ".cover{height:340px!important;}");
-        EmailBrand.header(h, app, link(app, "/"), "New releases");
+        EmailBrand.header(h, app, link(app, "/"), "New releases", t);
 
         h.append("<tr><td class=\"px\" style=\"padding:0 24px 22px;\">")
-         .append(kicker("Out now", t))
+         .append(kicker("Out now", t, app))
          .append("<h1 class=\"h1\" style=\"margin:0;").append(font(32, 800, INK)).append("line-height:38px;letter-spacing:-0.03em;\">")
          .append(esc(heading)).append("</h1></td></tr>");
 
@@ -114,7 +114,8 @@ public final class ReleaseAlertEmail {
             h.append("<p style=\"margin:0 0 16px;").append(font(14, 400, INK_2)).append("line-height:21px;font-style:italic;\">“")
              .append(esc(it.note())).append("”</p>");
         }
-        h.append(button(href, "▶  Play it first", t, true))
+        // Outlook's width: the column less the card's border and padding.
+        h.append(button(href, "▶  Play it first", t, true, COLUMN_INNER - 2 - 44))
          .append("</td></tr></table></td></tr>");
     }
 
