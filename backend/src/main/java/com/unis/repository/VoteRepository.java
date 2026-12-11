@@ -126,4 +126,17 @@ public interface VoteRepository extends JpaRepository<Vote, UUID> {
     // visit; loading every vote the person ever cast to keep 20 grew without end).
     @Query("SELECT v FROM Vote v WHERE v.user.userId = :userId ORDER BY v.voteDate DESC, v.createdAt DESC")
     List<Vote> findRecentByUser(@Param("userId") UUID userId, org.springframework.data.domain.Pageable pageable);
+
+    /**
+     * Every vote this user cast in one interval (Daily, Weekly, ...) during
+     * one period of it, across all genres, artist and song. Feeds
+     * GET /v1/vote/ballot (the Vote tab's "Your ballot").
+     */
+    @Query("SELECT v FROM Vote v WHERE v.user.userId = :userId AND v.interval.intervalId = :intervalId AND v.voteDate BETWEEN :startDate AND :endDate")
+    List<Vote> findUserVotesInPeriod(
+        @Param("userId") UUID userId,
+        @Param("intervalId") UUID intervalId,
+        @Param("startDate") LocalDate startDate,
+        @Param("endDate") LocalDate endDate
+    );
 }

@@ -340,4 +340,53 @@ public class VoteController {
 
         return ResponseEntity.ok(history);
     }
+
+    // GET /api/v1/vote/ballot — the Vote tab's "Your ballot" (Dec 2026).
+    // For each interval: the period that's open right now on the voter's own
+    // clock, and every vote they already cast in it (artist or song, any
+    // genre). One vote per category per period is the rule VoteService
+    // enforces; this lets the page show which of those are still open.
+    // Signed in only (anyRequest().authenticated()).
+    @GetMapping("/ballot")
+    public ResponseEntity<List<Map<String, Object>>> getBallot() {
+        UUID userId = SecurityUtils.getAuthenticatedUserId();
+        LocalDate today = raceClock.todayForUser(userId);
+
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (VotingInterval interval : votingIntervalRepository.findAll()) {
+            LocalDate[] period = RaceClockService.periodContaining(interval.getName(), today);
+            List<Vote> votes = voteRepository.findUserVotesInPeriod(
+                userId, interval.getIntervalId(), period[0], period[1]);
+
+            List<UUID> songIds = new ArrayList<>();
+            List<UUID> artistIds = new ArrayList<>();
+            for (Vote v : votes) {
+                if ("song".equalsIgnoreCase(v.getTargetType())) songIds.add(v.getTargetId());
+                else artistIds.add(v.getTargetId());
+            }
+            Map<UUID, String> names = new HashMap<>();
+            for (Song s : songRepository.findAllById(songIds)) names.put(s.getSongId(), s.getTitle());
+            for (User u : userRepository.findAllById(artistIds)) names.put(u.getUserId(), u.getUsername());
+
+            List<Map<String, Object>> cast = new ArrayList<>();
+            for (Vote v : votes) {
+                Map<String, Object> row = new HashMap<>();
+                row.put("targetType", v.getTargetType());
+                row.put("targetId", v.getTargetId());
+                row.put("genreId", v.getGenre() != null ? v.getGenre().getGenreId() : null);
+                row.put("nomineeName", names.getOrDefault(v.getTargetId(), "Unknown"));
+                row.put("voteDate", v.getVoteDate());
+                cast.add(row);
+            }
+
+            Map<String, Object> entry = new HashMap<>();
+            entry.put("interval", interval.getName());
+            entry.put("intervalId", interval.getIntervalId());
+            entry.put("periodStart", period[0]);
+            entry.put("periodEnd", period[1]);
+            entry.put("votes", cast);
+            out.add(entry);
+        }
+        return ResponseEntity.ok(out);
+    }
 }
