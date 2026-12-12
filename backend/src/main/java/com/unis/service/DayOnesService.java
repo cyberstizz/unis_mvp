@@ -317,4 +317,68 @@ public class DayOnesService {
             songId, fanId);
         log.info("[DayOnes] action=artist_remove song={} fan={} by={}", songId, fanId, requesterId);
     }
+
+    /**
+     * Listener profile "Called it": songs this person is a First fan on (one
+     * of the first ten, by the same rules as the song page) that went on to
+     * win, where they heard it on or before the day of its first award.
+     * Newest win first. Someone who is off the fan lists (private profile,
+     * "Show me on fan lists" off, under 18...) gets an empty list, so the
+     * profile never shows what the song page wouldn't.
+     *
+     * Candidates are the award-winning songs they played, newest first win
+     * first, capped at CALLED_IT_SCAN so a heavy listener can't make this slow.
+     */
+    public static final int CALLED_IT_SCAN = 40;
+
+    public List<Map<String, Object>> calledIt(UUID userId, int limit) {
+        long started = System.nanoTime();
+        String sql =
+            "WITH mine AS ( " +
+            "  SELECT sp.song_id, MIN(" + PLAY_DAY + ") AS first_day " +
+            "  FROM song_plays sp WHERE sp.user_id = ? GROUP BY sp.song_id " +
+            "), wins AS ( " +
+            "  SELECT a.target_id AS song_id, MIN(a.award_date) AS won_on " +
+            "  FROM awards a WHERE a.target_type = 'song' " +
+            "    AND a.target_id IN (SELECT song_id FROM mine) " +
+            "  GROUP BY a.target_id " +
+            ") " +
+            "SELECT m.song_id, m.first_day, w.won_on, s.title, s.artwork_url, s.artist_id, " +
+            "       ar.username AS artist_name " +
+            "FROM mine m " +
+            "JOIN wins w ON w.song_id = m.song_id " +
+            "JOIN songs s ON s.song_id = m.song_id AND s.deleted_at IS NULL " +
+            "LEFT JOIN users ar ON ar.user_id = s.artist_id " +
+            "WHERE m.first_day <= w.won_on " +
+            "ORDER BY w.won_on DESC LIMIT " + CALLED_IT_SCAN;
+        List<Map<String, Object>> candidates = jdbc.queryForList(sql, zone(), userId);
+
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> c : candidates) {
+            if (out.size() >= limit) break;
+            UUID songId = (UUID) c.get("song_id");
+            SongInfo s;
+            try {
+                s = song(songId);
+            } catch (ResponseStatusException gone) {
+                continue;
+            }
+            Integer rank = rankOf(s, FIRST_ORDER, userId);
+            if (rank == null || rank > LIST_SIZE) continue;
+
+            Map<String, Object> win = firstWin(songId);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("songId", songId);
+            m.put("title", c.get("title"));
+            m.put("artistId", c.get("artist_id"));
+            m.put("artistName", c.get("artist_name"));
+            m.put("artworkUrl", c.get("artwork_url"));
+            m.put("firstRank", rank);
+            m.put("win", win);
+            out.add(m);
+        }
+        log.debug("[DayOnes] action=called_it user={} scanned={} found={} ms={}", userId, candidates.size(), out.size(),
+            (System.nanoTime() - started) / 1_000_000);
+        return out;
+    }
 }

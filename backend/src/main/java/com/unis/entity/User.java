@@ -243,6 +243,13 @@ public class User {
     @Column(name = "show_on_fan_lists", nullable = false)
     private Boolean showOnFanLists = true;
 
+    // Listener profile "Top four": off = hidden from everyone but the owner
+    // (ListenerProfileService). Settings > Privacy, or the switch on their
+    // own profile.
+    @Builder.Default
+    @Column(name = "show_top_four", nullable = false)
+    private Boolean showTopFour = true;
+
     // "Announce my wins": when off, Unis doesn't post this artist's awards on
     // its social accounts (SocialDraftService) or list them for posting in
     // Admin → Announcements. Their award page and winner email still happen.

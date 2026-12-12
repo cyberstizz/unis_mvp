@@ -49,6 +49,7 @@ public class UserPrivacyJacksonConfig {
         "publicProfile",
         "showVoteHistory",
         "showOnFanLists",
+        "showTopFour",
         "announceWins",
         "explicitContentEnabled",
         "allowMessagesFromAnyone",

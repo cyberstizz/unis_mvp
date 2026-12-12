@@ -55,6 +55,13 @@ public interface PlaylistRepository extends JpaRepository<Playlist, UUID> {
                                        @Param("lim") int limit,
                                        @Param("off") int offset);
 
+    // Listener profile "Playlists": one person's public playlists that have
+    // songs in them, most followed first.
+    @Query(value = "SELECT p.* FROM playlist p " +
+            "WHERE p.created_by = :uid AND p.visibility = 'public' AND p.deleted_at IS NULL AND p.song_count > 0 " +
+            "ORDER BY p.follower_count DESC, p.updated_at DESC LIMIT :lim", nativeQuery = true)
+    List<Playlist> findPublicByCreator(@Param("uid") UUID userId, @Param("lim") int limit);
+
     // --- Discovery: all public playlists (global browse) ---
     @Query("SELECT p FROM Playlist p WHERE p.visibility = 'public' AND p.deletedAt IS NULL " +
            "ORDER BY p.followerCount DESC")

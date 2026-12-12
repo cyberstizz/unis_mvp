@@ -589,6 +589,15 @@ public class PlaylistService {
                 .collect(Collectors.toList());
     }
 
+    /** Listener profile: one person's public playlists (ListenerProfileService). */
+    @Transactional(readOnly = true)
+    public List<PlaylistSummaryResponse> publicPlaylistsOf(UUID userId, int limit) {
+        int lim = Math.max(1, Math.min(50, limit));
+        return playlistRepository.findPublicByCreator(userId, lim).stream()
+                .map(this::toSummaryResponse)
+                .collect(Collectors.toList());
+    }
+
     public List<PlaylistSummaryResponse> getCommunityPlaylists(UUID jurisdictionId) {
         return playlistRepository.findCommunityByJurisdiction(jurisdictionId).stream()
                 .map(this::toSummaryResponse)

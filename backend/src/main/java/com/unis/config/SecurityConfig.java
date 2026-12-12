@@ -187,6 +187,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET,  "/api/auth/verify-email").permitAll()        // ★
                 .requestMatchers(HttpMethod.GET, "/api/v1/users/*/awards").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/users/*/standing").permitAll()
+                // Listener profile: public read; the viewer's own parts fill in when signed in.
+                .requestMatchers(HttpMethod.GET, "/api/v1/users/*/listener-profile").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/resend-verification").permitAll() // ★
                 .requestMatchers(HttpMethod.POST, "/api/v1/media/signup-song").permitAll()     // ★
                 .requestMatchers(HttpMethod.GET, "/api/v1/media/videos/recent").permitAll()
