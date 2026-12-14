@@ -165,6 +165,19 @@ public class CommentService {
         if (parentComment != null) {
             comment.setParentComment(parentComment);
         }
+
+        // ★ Moments (Dec 2026): a top-level song comment written from Now
+        // Playing with Moments on carries the second it was written at. Replies
+        // and video comments never do; a value outside the song is refused.
+        if (request.getPositionSeconds() != null && !isVideoComment && parentComment == null) {
+            int at = request.getPositionSeconds();
+            Integer durationMs = song.getDuration();
+            int lastSecond = durationMs != null && durationMs > 0 ? (int) Math.ceil(durationMs / 1000.0) : 3600;
+            if (at < 0 || at > lastSecond) {
+                throw new IllegalArgumentException("That moment is outside the song.");
+            }
+            comment.setPositionSeconds(at);
+        }
  
         Comment saved = commentRepository.save(comment);
         log.info("Created comment {} on {} {} by user {}", saved.getCommentId(),

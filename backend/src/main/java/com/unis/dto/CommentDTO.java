@@ -23,6 +23,9 @@ public class CommentDTO {
         private UUID userId;
         private UUID parentCommentId; // null for top-level comments
         private String content;
+        // ★ Moments: the second of the song it was written at (top-level song
+        // comments only; ignored otherwise). Null = not pinned to a moment.
+        private Integer positionSeconds;
     }
 
     // Request DTO for updating a comment
@@ -48,6 +51,8 @@ public class CommentDTO {
         private LocalDateTime updatedAt;
         private boolean isReply;
         private int replyCount;
+        // ★ Moments: the second of the song it was written at, or null.
+        private Integer positionSeconds;
         private String userJurisdictionName;
 
         // User info
@@ -76,6 +81,7 @@ public class CommentDTO {
                     .updatedAt(comment.getUpdatedAt())
                     .isReply(comment.isReply())
                     .replyCount(comment.getReplyCount())
+                    .positionSeconds(comment.getPositionSeconds())
                     .userId(comment.getUser().getUserId())
                     .username(comment.getUser().getUsername())
                     .userPhotoUrl(comment.getUser().getPhotoUrl())

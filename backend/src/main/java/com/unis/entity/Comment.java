@@ -56,6 +56,12 @@ public class Comment {
     @Column(name = "content", nullable = false, columnDefinition = "TEXT")
     private String content;
 
+    // ★ Moments (Dec 2026): the second of the song this comment was written
+    // at, when the listener had Moments on in Now Playing. Null otherwise
+    // (older comments, replies, video comments).
+    @Column(name = "position_seconds")
+    private Integer positionSeconds;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
