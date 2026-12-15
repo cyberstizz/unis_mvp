@@ -80,7 +80,7 @@ public class JurisdictionService {
                 artists = artists.stream().filter(a -> a.getGenre() != null && a.getGenre().getGenreId().equals(genreId)).toList();
             }
             return artists.stream().map(u -> new Object[] {
-                u.getUserId(), u.getUsername(), u.getScore(), u.getPhotoUrl()
+                u.getUserId(), u.shownName(), u.getScore(), u.getPhotoUrl()
             }).toList();
         } else if ("song".equals(type)) {
             List<Song> songs = songRepository.findTopByJurisdictionWithHierarchy(jurisdictionId, limit);
@@ -88,7 +88,7 @@ public class JurisdictionService {
                 songs = songs.stream().filter(s -> s.getGenre() != null && s.getGenre().getGenreId().equals(genreId)).toList();
             }
             return songs.stream().map(s -> new Object[] {
-                s.getSongId(), s.getTitle(), s.getScore(), s.getArtworkUrl(), s.getArtist().getUsername()
+                s.getSongId(), s.getTitle(), s.getScore(), s.getArtworkUrl(), s.getArtist().shownName()
             }).toList();
         }
         return new ArrayList<>();

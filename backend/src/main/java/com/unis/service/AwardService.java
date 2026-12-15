@@ -293,7 +293,7 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
         Song song = songRepository.findById(c.targetId).orElse(null);
         if (song != null) {
             title = song.getTitle();
-            artist = song.getArtist() != null ? song.getArtist().getUsername() : "Unknown Artist";
+            artist = song.getArtist() != null ? song.getArtist().shownName() : "Unknown Artist";
             artwork = song.getArtworkUrl();
             fileUrl = song.getFileUrl();
             artistId = song.getArtist() != null ? song.getArtist().getUserId() : null;
@@ -302,8 +302,8 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
     } else {
         User user = userRepository.findById(c.targetId).orElse(null);
         if (user != null) {
-            title = user.getUsername();
-            artist = user.getUsername();
+            title = user.shownName();
+            artist = user.shownName();
             artwork = user.getPhotoUrl();
         }
     }

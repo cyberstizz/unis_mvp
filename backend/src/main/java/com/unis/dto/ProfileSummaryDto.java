@@ -50,6 +50,7 @@ public class ProfileSummaryDto {
     public static class SelfProfile {
         private UUID userId;
         private String username;
+        private String displayName;   // artist name; null = show the username
         private String email;
         private String bio;
         private String photoUrl;
@@ -86,6 +87,7 @@ public class ProfileSummaryDto {
     public static class SupportedArtistInfo {
         private UUID userId;
         private String username;
+        private String displayName;   // artist name; null = show the username
         private String photoUrl;
         private DefaultSongInfo defaultSong; // nullable
     }
@@ -100,6 +102,7 @@ public class ProfileSummaryDto {
     public static class PendingSupportedArtistInfo {
         private UUID userId;
         private String username;
+        private String displayName;   // artist name; null = show the username
         private String photoUrl;
         // First moment of next month in EASTERN time — a calendar date, not
         // a UTC instant. Kept zone-less on purpose so it is NOT marked UTC by

@@ -57,7 +57,7 @@ public class LyricSearchService {
             int matchEnd) {}
 
     private static final String SELECT =
-            "SELECT s.song_id, s.title, s.artwork_url, s.lyrics, s.artist_id, u.username, jj.name AS jname "
+            "SELECT s.song_id, s.title, s.artwork_url, s.lyrics, s.artist_id, COALESCE(NULLIF(trim(u.display_name), ''), u.username) AS username, jj.name AS jname "
           + "FROM songs s "
           + "JOIN users u ON u.user_id = s.artist_id AND u.deleted_at IS NULL "
           + "LEFT JOIN jurisdictions jj ON jj.jurisdiction_id = s.jurisdiction_id "

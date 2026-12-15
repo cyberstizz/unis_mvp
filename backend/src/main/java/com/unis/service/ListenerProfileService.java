@@ -125,7 +125,7 @@ public class ListenerProfileService {
     private Map<String, Object> supporting(UUID artistId) {
         if (artistId == null) return null;
         List<Map<String, Object>> rows = jdbc.queryForList(
-            "SELECT u.user_id, u.username, u.photo_url, j.name AS place " +
+            "SELECT u.user_id, u.username, u.display_name, u.photo_url, j.name AS place " +
             "FROM users u LEFT JOIN jurisdictions j ON j.jurisdiction_id = u.jurisdiction_id " +
             "WHERE u.user_id = ? AND u.deleted_at IS NULL", artistId);
         if (rows.isEmpty()) return null;
@@ -133,6 +133,7 @@ public class ListenerProfileService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("userId", r.get("user_id"));
         m.put("username", r.get("username"));
+        m.put("displayName", r.get("display_name"));
         m.put("photoUrl", r.get("photo_url"));
         m.put("place", r.get("place"));
         return m;
@@ -140,7 +141,7 @@ public class ListenerProfileService {
 
     private List<Map<String, Object>> topFour(UUID userId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-            "SELECT t.position, s.song_id, s.title, s.artwork_url, s.artist_id, a.username AS artist_name " +
+            "SELECT t.position, s.song_id, s.title, s.artwork_url, s.artist_id, COALESCE(NULLIF(trim(a.display_name), ''), a.username) AS artist_name " +
             "FROM profile_top_four t " +
             "JOIN songs s ON s.song_id = t.song_id AND s.deleted_at IS NULL " +
             "LEFT JOIN users a ON a.user_id = s.artist_id " +
@@ -163,9 +164,9 @@ public class ListenerProfileService {
         List<Map<String, Object>> rows = jdbc.queryForList(
             "SELECT v.vote_id, v.target_type, v.target_id, v.vote_date, " +
             "       j.name AS place, vi.name AS interval_name, " +
-            "       COALESCE(s.title, au.username) AS name, " +
+            "       COALESCE(s.title, COALESCE(NULLIF(trim(au.display_name), ''), au.username)) AS name, " +
             "       COALESCE(s.artwork_url, au.photo_url) AS image, " +
-            "       sa.username AS artist_name " +
+            "       COALESCE(NULLIF(trim(sa.display_name), ''), sa.username) AS artist_name " +
             "FROM votes v " +
             "LEFT JOIN songs s ON v.target_type = 'song' AND s.song_id = v.target_id AND s.deleted_at IS NULL " +
             "LEFT JOIN users sa ON sa.user_id = s.artist_id " +

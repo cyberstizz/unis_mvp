@@ -180,7 +180,7 @@ public class ReleaseAlertService {
 
     /** Shared by the list and the email: alerts from followed artists, with what they point to. */
     private static final String ITEM_COLUMNS = """
-        a.alert_id, a.artist_id, ar.username AS artist_name, ar.photo_url AS artist_photo,
+        a.alert_id, a.artist_id, COALESCE(NULLIF(trim(ar.display_name), ''), ar.username) AS artist_name, ar.photo_url AS artist_photo,
         r.release_id, r.release_type, r.title AS release_title,
         COALESCE(r.cover_url, (SELECT s2.artwork_url FROM songs s2
                                 WHERE s2.release_id = r.release_id AND s2.deleted_at IS NULL
@@ -272,7 +272,7 @@ public class ReleaseAlertService {
     @Transactional(readOnly = true)
     public List<FollowedArtist> followed(UUID me) {
         return jdbc.query("""
-            SELECT u.user_id, u.username, u.photo_url, f.alert_level
+            SELECT u.user_id, COALESCE(NULLIF(trim(u.display_name), ''), u.username) AS username, u.photo_url, f.alert_level
             FROM follows f JOIN users u ON u.user_id = f.followed_id
             WHERE f.follower_id = ? AND u.deleted_at IS NULL AND u.role::text = 'artist'
             ORDER BY lower(u.username)

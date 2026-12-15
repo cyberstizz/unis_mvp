@@ -344,7 +344,7 @@ public class DayOnesService {
             "  GROUP BY a.target_id " +
             ") " +
             "SELECT m.song_id, m.first_day, w.won_on, s.title, s.artwork_url, s.artist_id, " +
-            "       ar.username AS artist_name " +
+            "       COALESCE(NULLIF(trim(ar.display_name), ''), ar.username) AS artist_name " +
             "FROM mine m " +
             "JOIN wins w ON w.song_id = m.song_id " +
             "JOIN songs s ON s.song_id = m.song_id AND s.deleted_at IS NULL " +

@@ -149,6 +149,7 @@ public class UserService {
         ProfileSummaryDto.SelfProfile selfProfile = ProfileSummaryDto.SelfProfile.builder()
             .userId(user.getUserId())
             .username(user.getUsername())
+            .displayName(user.getDisplayName())
             .email(user.getEmail())
             .bio(user.getBio())
             .photoUrl(user.getPhotoUrl())
@@ -193,6 +194,7 @@ public class UserService {
                 supportedArtist = ProfileSummaryDto.SupportedArtistInfo.builder()
                     .userId(artist.getUserId())
                     .username(artist.getUsername())
+                    .displayName(artist.getDisplayName())
                     .photoUrl(artist.getPhotoUrl())
                     .defaultSong(defaultSong)
                     .build();
@@ -213,6 +215,7 @@ public class UserService {
                 pendingSupportedArtist = ProfileSummaryDto.PendingSupportedArtistInfo.builder()
                     .userId(p.getUserId())
                     .username(p.getUsername())
+                    .displayName(p.getDisplayName())
                     .photoUrl(p.getPhotoUrl())
                     .effectiveDate(java.time.LocalDate.now(java.time.ZoneId.of("America/New_York"))
                         .plusMonths(1).withDayOfMonth(1).atStartOfDay())
@@ -376,6 +379,11 @@ public class UserService {
         if (isUsernameTaken(newUser.getUsername(), newUser.getEmail())) {
             throw new RuntimeException("That username is taken.");
         }
+        // Artist name (spaces allowed). Artists only for now; listeners keep
+        // showing their username.
+        newUser.setDisplayName(newUser.getRole() == User.Role.artist
+            ? normalizeDisplayName(newUser.getDisplayName())
+            : null);
 
         // Hash password
         newUser.setPasswordHash(passwordEncoder.encode(newUser.getPasswordHash()));
@@ -388,7 +396,20 @@ public class UserService {
         // Everyone joins through someone. Decided before anything is saved, so
         // a sign-up without a valid code leaves nothing behind.
         WaitlistEntry waitlist = waitlistEntry(newUser.getEmail());
-        ReferralCodeService.Holder credit = chooseReferral(newUser.getEmail(), referralCode, waitlist);
+        boolean harlemAccount = !Boolean.TRUE.equals(newUser.getVisitor());
+        // On the waitlist for another state? Then this email can't claim a
+        // Harlem account (a Miami waitlister once did). They stay on the
+        // waitlist and join as a visitor when their city opens.
+        if (harlemAccount && waitlist != null && waitlist.stateCode() != null
+                && !"NY".equalsIgnoreCase(waitlist.stateCode().trim())) {
+            String where = waitlist.city() != null && !waitlist.city().isBlank()
+                ? waitlist.city().trim()
+                : (waitlist.stateName() != null ? waitlist.stateName().trim() : "your city");
+            log.warn("[Register] action=block_out_of_area email={} waitlistState={}", newUser.getEmail(), waitlist.stateCode());
+            throw new RuntimeException("You're on the waitlist for " + where
+                + ". Harlem accounts are for people who live in Harlem. We'll email you when Unis opens near you.");
+        }
+        ReferralCodeService.Holder credit = chooseReferral(newUser.getEmail(), referralCode, waitlist, harlemAccount);
         if (credit == null) {
             throw new RuntimeException(referralCode == null || referralCode.isBlank()
                 ? "A referral code is required to join Unis. Ask the person who told you about Unis for theirs."
@@ -502,13 +523,15 @@ public class UserService {
  
 
     /** A waitlist entry: their own code, and the code they joined the waitlist with. */
-    private record WaitlistEntry(String code, String referredBy) {}
+    private record WaitlistEntry(String code, String referredBy, String stateCode, String stateName, String city) {}
 
     private WaitlistEntry waitlistEntry(String email) {
         if (email == null || email.isBlank()) return null;
         List<WaitlistEntry> rows = jdbcTemplate.query(
-            "SELECT referral_code, referred_by FROM pre_registrations WHERE lower(email) = lower(?) LIMIT 1",
-            (rs, i) -> new WaitlistEntry(rs.getString("referral_code"), rs.getString("referred_by")),
+            "SELECT referral_code, referred_by, state_code, state_name, city_freetext "
+          + "FROM pre_registrations WHERE lower(email) = lower(?) LIMIT 1",
+            (rs, i) -> new WaitlistEntry(rs.getString("referral_code"), rs.getString("referred_by"),
+                rs.getString("state_code"), rs.getString("state_name"), rs.getString("city_freetext")),
             email.trim());
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -519,13 +542,58 @@ public class UserService {
      * whatever is typed now. Otherwise the code typed on the form. Null when
      * there's no valid code (the sign-up is refused).
      */
-    private ReferralCodeService.Holder chooseReferral(String email, String typed, WaitlistEntry waitlist) {
+    private ReferralCodeService.Holder chooseReferral(String email, String typed, WaitlistEntry waitlist,
+                                                      boolean harlemAccount) {
         if (waitlist != null && waitlist.referredBy() != null && !waitlist.referredBy().isBlank()) {
-            Optional<ReferralCodeService.Holder> original = referralCodeService.lookup(waitlist.referredBy(), email);
+            Optional<ReferralCodeService.Holder> original = referralCodeService.lookup(waitlist.referredBy(), email)
+                .filter(h -> !harlemAccount || !"waitlist".equals(h.kind()));
             if (original.isPresent()) return original.get();
         }
         if (typed == null || typed.isBlank()) return null;
-        return referralCodeService.lookup(typed, email).orElse(null);
+        Optional<ReferralCodeService.Holder> holder = referralCodeService.lookup(typed, email);
+        // A code that belongs to someone still on the waitlist works on the
+        // waitlist form, not for a Harlem account: only members' codes and
+        // shop codes open Harlem. (Once its owner makes an account, it's a
+        // member's code and works everywhere.)
+        if (harlemAccount && holder.isPresent() && "waitlist".equals(holder.get().kind())) {
+            log.warn("[Register] action=block_waitlist_code code={} email={}", holder.get().code(), email);
+            throw new RuntimeException("That code is for the waitlist. To join Harlem, use a code from a Unis member or a shop.");
+        }
+        return holder.orElse(null);
+    }
+
+    /**
+     * Cleans an artist name: trims, squeezes repeated spaces, 2 to 40
+     * characters, letters (any language), numbers, spaces and . ' & - _ $ !
+     * Blank means none (the username shows). Throws on anything else.
+     */
+    public static String normalizeDisplayName(String raw) {
+        if (raw == null) return null;
+        String name = raw.trim().replaceAll("\\s+", " ");
+        if (name.isEmpty()) return null;
+        if (name.length() < 2 || name.length() > 40) {
+            throw new RuntimeException("Your artist name needs 2 to 40 characters.");
+        }
+        if (!name.matches("[\\p{L}\\p{M}\\p{N} .'\u2019&\\-_$!]+") || !name.matches(".*[\\p{L}\\p{N}].*")) {
+            throw new RuntimeException("Artist names can use letters, numbers, spaces and . ' & - _ $ !");
+        }
+        return name;
+    }
+
+    // Update artist name - EVICTS the same caches as the bio
+    @Caching(evict = {
+        @CacheEvict(value = {"userProfiles", "profileSummaries"}, key = "#userId"),
+        @CacheEvict(value = "artists", key = "'profile-' + #userId"),
+        @CacheEvict(value = "artists", key = "'songs-' + #userId")
+    })
+    public User updateDisplayName(UUID userId, String displayName) {
+        User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("User not found"));
+        if (user.getRole() != User.Role.artist) {
+            throw new RuntimeException("Only artists can set an artist name for now.");
+        }
+        user.setDisplayName(normalizeDisplayName(displayName));
+        log.info("[ArtistName] action=update userId={} set={}", userId, user.getDisplayName() != null);
+        return userRepository.save(user);
     }
 
     /**

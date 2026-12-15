@@ -656,7 +656,7 @@ public class PlaylistService {
                         .songId(bs.getSong().getSongId())
                         .title(bs.getSong().getTitle())
                         .artistName(bs.getSong().getArtist() != null
-                                ? bs.getSong().getArtist().getUsername() : "Unknown")
+                                ? bs.getSong().getArtist().shownName() : "Unknown")
                         .artworkUrl(bs.getSong().getArtworkUrl())
                         .blockedAt(bs.getBlockedAt())
                         .build())
@@ -800,7 +800,7 @@ public class PlaylistService {
                 .songId(song != null ? song.getSongId() : null)
                 .title(song != null ? song.getTitle() : null)
                 .artistName(song != null && song.getArtist() != null
-                        ? song.getArtist().getUsername() : null)
+                        ? song.getArtist().shownName() : null)
                 .artistId(song != null && song.getArtist() != null
                         ? song.getArtist().getUserId() : null)
                 .artworkUrl(song != null ? song.getArtworkUrl() : null)

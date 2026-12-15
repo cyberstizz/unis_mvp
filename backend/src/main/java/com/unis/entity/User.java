@@ -25,6 +25,11 @@ public class User {
     @Column(unique = true, nullable = false)
     private String username;
 
+    // Artist name: what people see, spaces allowed ("Midnight Avenue"). Null
+    // means "show the username". The username stays the @handle.
+    @Column(name = "display_name", length = 40)
+    private String displayName;
+
     @Column(unique = true, nullable = false)
     private String email;
 
@@ -323,5 +328,17 @@ public class User {
 
     public boolean isDeleted() {
     return deletedAt != null;
+    }
+
+    /** The name people see: the artist name if set, otherwise the username. */
+    public String shownName() {
+        return displayName != null && !displayName.isBlank() ? displayName : username;
+    }
+
+    /** Same rule, for SQL rows: COALESCE(NULLIF(trim(display_name), ''), username). */
+    public static final String SHOWN_NAME_SQL = "COALESCE(NULLIF(trim(%1$s.display_name), ''), %1$s.username)";
+
+    public static String shownNameSql(String alias) {
+        return String.format(SHOWN_NAME_SQL, alias);
     }
 }

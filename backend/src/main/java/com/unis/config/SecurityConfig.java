@@ -215,6 +215,7 @@ public class SecurityConfig {
                 // ===== AUTHENTICATED PROFILE MUTATIONS — C4 =====
                 .requestMatchers(HttpMethod.PUT, "/api/v1/users/profile/*/photo").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/users/profile/*/bio").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/v1/users/profile/*/name").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/users/profile/*/password").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/users/profile/*").authenticated()
 

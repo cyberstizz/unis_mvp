@@ -96,7 +96,7 @@ public class ChartsService {
                     .duration(song.getDuration())
                     .explicit(song.getExplicit())
                     .artistId(song.getArtist() != null ? song.getArtist().getUserId() : null)
-                    .artistName(song.getArtist() != null ? song.getArtist().getUsername() : "Unknown")
+                    .artistName(song.getArtist() != null ? song.getArtist().shownName() : "Unknown")
                     .build());
         }
 

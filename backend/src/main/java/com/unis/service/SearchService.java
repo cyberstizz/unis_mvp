@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -75,6 +77,9 @@ public class SearchService {
                         .similarityScore(rs.getFloat("similarity_score"))
                         .build()
         );
+
+        withArtistNames(allResults, SearchDto.Suggestion::getId, SearchDto.Suggestion::getType,
+                SearchDto.Suggestion::setName, SearchDto.Suggestion::getSubtitle, SearchDto.Suggestion::setSubtitle);
 
         // Group by type
         Map<String, List<SearchDto.Suggestion>> grouped = allResults.stream()
@@ -216,7 +221,7 @@ public class SearchService {
 
         String sql = "SELECT * FROM search_all(:query, :filterType, :jurisdictionId, :limit, :offset)";
 
-        return jdbcTemplate.query(sql, params, (rs, rowNum) -> {
+        List<SearchDto.Result> rows = jdbcTemplate.query(sql, params, (rs, rowNum) -> {
             // Parse the JSONB extra field
             String extraJson = rs.getString("extra_json");
             Map<String, Object> extra = Collections.emptyMap();
@@ -242,6 +247,8 @@ public class SearchService {
                     .similarityScore(rs.getFloat("similarity_score"))
                     .build();
         });
+        return withArtistNames(rows, SearchDto.Result::getId, SearchDto.Result::getType,
+                SearchDto.Result::setName, SearchDto.Result::getSubtitle, SearchDto.Result::setSubtitle);
     }
 
     /**
@@ -256,7 +263,7 @@ public class SearchService {
 
         String sql = "SELECT * FROM search_trending(:jurisdictionId, :limit)";
 
-        return jdbcTemplate.query(sql, params, (rs, rowNum) ->
+        List<SearchDto.TrendingItem> rows = jdbcTemplate.query(sql, params, (rs, rowNum) ->
                 SearchDto.TrendingItem.builder()
                         .id(UUID.fromString(rs.getString("id")))
                         .name(rs.getString("name"))
@@ -266,5 +273,54 @@ public class SearchService {
                         .score(rs.getInt("score"))
                         .build()
         );
+        return withArtistNames(rows, SearchDto.TrendingItem::getId, SearchDto.TrendingItem::getType,
+                SearchDto.TrendingItem::setName, SearchDto.TrendingItem::getSubtitle, SearchDto.TrendingItem::setSubtitle);
+    }
+
+    /**
+     * Artist names (spaces allowed) in place of usernames. The search
+     * functions live in the database and return usernames; this swaps the
+     * shown name on people rows, and the "by" line on song rows, for any
+     * artist who has set one. Typing the username still finds them.
+     */
+    private <T> List<T> withArtistNames(List<T> items, Function<T, UUID> id, Function<T, String> type,
+                                        BiConsumer<T, String> setName,
+                                        Function<T, String> subtitle, BiConsumer<T, String> setSubtitle) {
+        if (items == null || items.isEmpty()) return items;
+        List<UUID> people = new ArrayList<>();
+        List<UUID> songs = new ArrayList<>();
+        for (T it : items) {
+            String t = type.apply(it);
+            if (id.apply(it) == null || t == null) continue;
+            if ("song".equalsIgnoreCase(t)) songs.add(id.apply(it));
+            else if ("artist".equalsIgnoreCase(t) || "user".equalsIgnoreCase(t)) people.add(id.apply(it));
+        }
+        Map<UUID, String[]> names = new HashMap<>();   // id -> {username, artist name}
+        if (!people.isEmpty()) {
+            jdbcTemplate.query(
+                "SELECT user_id, username, trim(display_name) AS shown FROM users "
+              + "WHERE user_id IN (:ids) AND NULLIF(trim(display_name), '') IS NOT NULL",
+                new MapSqlParameterSource("ids", people),
+                rs -> { names.put(rs.getObject("user_id", UUID.class), new String[] { rs.getString("username"), rs.getString("shown") }); });
+        }
+        if (!songs.isEmpty()) {
+            jdbcTemplate.query(
+                "SELECT s.song_id, u.username, trim(u.display_name) AS shown FROM songs s JOIN users u ON u.user_id = s.artist_id "
+              + "WHERE s.song_id IN (:ids) AND NULLIF(trim(u.display_name), '') IS NOT NULL",
+                new MapSqlParameterSource("ids", songs),
+                rs -> { names.put(rs.getObject("song_id", UUID.class), new String[] { rs.getString("username"), rs.getString("shown") }); });
+        }
+        if (names.isEmpty()) return items;
+        for (T it : items) {
+            String[] n = names.get(id.apply(it));
+            if (n == null) continue;
+            if ("song".equalsIgnoreCase(type.apply(it))) {
+                String sub = subtitle.apply(it);
+                if (sub != null && sub.equalsIgnoreCase(n[0])) setSubtitle.accept(it, n[1]);
+            } else {
+                setName.accept(it, n[1]);
+            }
+        }
+        return items;
     }
 }

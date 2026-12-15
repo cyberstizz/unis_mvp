@@ -146,6 +146,7 @@ public class UserController {
         }
         User user = User.builder()
             .username(dto.getUsername())
+            .displayName(dto.getDisplayName())   // cleaned and checked in UserService.register
             .email(dto.getEmail())
             .passwordHash(dto.getPassword())
             .role(User.Role.valueOf(dto.getRole()))
@@ -239,6 +240,26 @@ public class UserController {
         }
         User updated = userService.updateBio(userId, dto.getBio());
         return ResponseEntity.ok(updated);
+    }
+
+    // PUT /api/v1/users/profile/{id}/name (artist name; blank clears it)
+    @PutMapping("/profile/{userId}/name")
+    public ResponseEntity<?> updateDisplayName(
+            @PathVariable UUID userId,
+            @RequestBody Map<String, String> payload) {
+        UUID authenticatedUserId = SecurityUtils.getAuthenticatedUserId();
+        if (!authenticatedUserId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of("error", "You can only update your own profile"));
+        }
+        try {
+            User updated = userService.updateDisplayName(userId, payload.get("displayName"));
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("displayName", updated.getDisplayName());
+            return ResponseEntity.ok(body);
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
+        }
     }
 
     // PUT /api/v1/users/profile/{id} (update social media URLs)

@@ -148,7 +148,7 @@ public class ListeningStatsService {
     public List<Map<String, Object>> hidden(UUID userId) {
         return jdbc.queryForList(
             "SELECT h.target_type AS \"type\", h.target_id AS \"id\", " +
-            "       COALESCE(s.title, u.username, 'Removed') AS \"name\" " +
+            "       COALESCE(s.title, COALESCE(NULLIF(trim(u.display_name), ''), u.username), 'Removed') AS \"name\" " +
             "FROM stats_hidden h " +
             "LEFT JOIN songs s ON h.target_type = 'song' AND s.song_id = h.target_id " +
             "LEFT JOIN users u ON h.target_type = 'artist' AND u.user_id = h.target_id " +
@@ -208,17 +208,17 @@ public class ListeningStatsService {
 
         out.put("topArtists", jdbc.queryForList(
             "WITH " + P_CTE +
-            "SELECT p.artist_id AS \"id\", u.username AS \"name\", u.photo_url AS \"photoUrl\", COUNT(*) AS \"plays\" " +
+            "SELECT p.artist_id AS \"id\", COALESCE(NULLIF(trim(u.display_name), ''), u.username) AS \"name\", u.photo_url AS \"photoUrl\", COUNT(*) AS \"plays\" " +
             "FROM p JOIN users u ON u.user_id = p.artist_id " +
-            "GROUP BY p.artist_id, u.username, u.photo_url " +
+            "GROUP BY p.artist_id, u.username, u.display_name, u.photo_url " +
             "ORDER BY COUNT(*) DESC, MAX(p.played_at) DESC LIMIT 5", pp));
 
         out.put("topSongs", jdbc.queryForList(
             "WITH " + P_CTE +
             "SELECT p.song_id AS \"id\", s.title AS \"title\", s.artwork_url AS \"artworkUrl\", s.file_url AS \"fileUrl\", " +
-            "       s.duration AS \"duration\", s.artist_id AS \"artistId\", u.username AS \"artistName\", COUNT(*) AS \"plays\" " +
+            "       s.duration AS \"duration\", s.artist_id AS \"artistId\", COALESCE(NULLIF(trim(u.display_name), ''), u.username) AS \"artistName\", COUNT(*) AS \"plays\" " +
             "FROM p JOIN songs s ON s.song_id = p.song_id JOIN users u ON u.user_id = s.artist_id " +
-            "GROUP BY p.song_id, s.title, s.artwork_url, s.file_url, s.duration, s.artist_id, u.username " +
+            "GROUP BY p.song_id, s.title, s.artwork_url, s.file_url, s.duration, s.artist_id, u.username, u.display_name " +
             "ORDER BY COUNT(*) DESC, MAX(p.played_at) DESC LIMIT 5", pp));
 
         Long newArtists = jdbc.queryForObject(
@@ -313,7 +313,7 @@ public class ListeningStatsService {
         if (bestArtist == null) return null;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("artistId", bestArtist);
-        m.put("artistName", jdbc.queryForObject("SELECT username FROM users WHERE user_id = ?", String.class, bestArtist));
+        m.put("artistName", jdbc.queryForObject("SELECT COALESCE(NULLIF(trim(users.display_name), ''), users.username) FROM users WHERE user_id = ?", String.class, bestArtist));
         m.put("days", best);
         m.put("start", bestStart.toString());
         return m;
@@ -323,7 +323,7 @@ public class ListeningStatsService {
     private Map<String, Object> newFind(Range r, Object[] pp) {
         List<Map<String, Object>> rows = jdbc.queryForList(
             "WITH " + P_CTE +
-            "SELECT x.artist_id, x.first_d, x.rnk, u.username FROM (" +
+            "SELECT x.artist_id, x.first_d, x.rnk, COALESCE(NULLIF(trim(u.display_name), ''), u.username) AS username FROM (" +
             "  SELECT p.artist_id, MIN(p.d) AS first_d, COUNT(*) AS n, RANK() OVER (ORDER BY COUNT(*) DESC) AS rnk" +
             "  FROM p GROUP BY p.artist_id" +
             ") x JOIN users u ON u.user_id = x.artist_id " +
@@ -453,7 +453,7 @@ public class ListeningStatsService {
 
     private Map<String, Object> supporting(UUID userId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-            "SELECT a.user_id AS \"id\", a.username AS \"name\", a.photo_url AS \"photoUrl\" " +
+            "SELECT a.user_id AS \"id\", COALESCE(NULLIF(trim(a.display_name), ''), a.username) AS \"name\", a.photo_url AS \"photoUrl\" " +
             "FROM users me JOIN users a ON a.user_id = me.supported_artist_id " +
             "WHERE me.user_id = ? AND a.deleted_at IS NULL",
             userId);

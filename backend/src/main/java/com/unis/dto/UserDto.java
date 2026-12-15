@@ -8,6 +8,7 @@ import java.util.UUID;
 @Data  // Lombok for getters/setters
 public class UserDto {
     private String username;
+    private String displayName;   // artist name, spaces allowed (artists only for now)
     private String email;
     @lombok.ToString.Exclude   // never print a password in logs
     private String password;  // Plain for register (hashed in service)

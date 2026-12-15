@@ -73,7 +73,7 @@ public class AwardCardService {
     private static final String CARD_SQL =
             "SELECT a.award_id, a.target_type, a.award_date, g.name AS genre, j.name AS jurisdiction, " +
             "  vi.name AS interval_name, s.song_id, s.title AS song_title, s.artwork_url, " +
-            "  u.user_id AS artist_id, u.username, u.photo_url, u.date_of_birth, u.email, " +
+            "  u.user_id AS artist_id, u.username, u.display_name, u.photo_url, u.date_of_birth, u.email, " +
             "  u.email_notifications, u.unsubscribe_token, u.theme_preference, " +
             // Social drafts: the winner's "Announce my wins" setting, and what
             // the drafts job did with this award (SocialDraftService).
@@ -245,7 +245,11 @@ public class AwardCardService {
         m.put("periodLabel", periodLabel(interval, awardDate));
         m.put("title", title);
         m.put("artistId", rs.getObject("artist_id", UUID.class));
-        m.put("username", rs.getString("username"));
+        // "username" is the name the card, page, winner email and social post
+        // show: the artist name when set. "handle" is the @username.
+        String displayName = rs.getString("display_name");
+        m.put("username", displayName != null && !displayName.isBlank() ? displayName.trim() : rs.getString("username"));
+        m.put("handle", rs.getString("username"));
         m.put("songId", rs.getObject("song_id", UUID.class));
         m.put("songTitle", rs.getString("song_title"));
         m.put("photoUrl", minor ? null : rs.getString("photo_url"));

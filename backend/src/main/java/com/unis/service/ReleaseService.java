@@ -308,7 +308,7 @@ public class ReleaseService {
             cover = tracks.stream().map(Song::getArtworkUrl).filter(java.util.Objects::nonNull).findFirst().orElse(null);
         }
         return new ReleaseView(r.getReleaseId(), r.getTitle(), r.getReleaseType().name(), cover, r.getDescription(),
-                r.getReleasedAt(), artist.getUserId(), artist.getUsername(), artist.getPhotoUrl(),
+                r.getReleasedAt(), artist.getUserId(), artist.shownName(), artist.getPhotoUrl(),
                 tracks.size(), duration);
     }
 

@@ -249,7 +249,7 @@ public class RaceStandingsService {
                      .artworkUrl(s.getArtworkUrl())
                      .fileUrl(s.getFileUrl());
                     if (s.getArtist() != null) {
-                        b.artistName(s.getArtist().getUsername()).artistId(s.getArtist().getUserId());
+                        b.artistName(s.getArtist().shownName()).artistId(s.getArtist().getUserId());
                     }
                     Jurisdiction home = s.getJurisdiction() != null ? s.getJurisdiction()
                         : (s.getArtist() != null ? s.getArtist().getJurisdiction() : null);
@@ -260,8 +260,8 @@ public class RaceStandingsService {
             } else {
                 User u = artists.get(c.targetId());
                 if (u != null) {
-                    b.name(u.getUsername())
-                     .artistName(u.getUsername())
+                    b.name(u.shownName())
+                     .artistName(u.shownName())
                      .artistId(u.getUserId())
                      .artworkUrl(u.getPhotoUrl());
                     if (u.getJurisdiction() != null) {

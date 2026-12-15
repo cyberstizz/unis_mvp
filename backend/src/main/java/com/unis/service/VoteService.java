@@ -296,7 +296,7 @@ public class VoteService {
                 throw new VoteRejectedException(org.springframework.http.HttpStatus.NOT_FOUND, "NOMINEE_NOT_FOUND",
                     "That artist isn't on Unis anymore, so this vote can't be cast.");
             }
-            nomineeName = artist.getUsername();
+            nomineeName = artist.shownName();
             home = artist.getJurisdiction();
             nomineeGenreId = artist.getGenre() != null ? artist.getGenre().getGenreId() : null;
         } else {
