@@ -312,7 +312,7 @@ public class VoteController {
             } else if ("artist".equalsIgnoreCase(vote.getTargetType())) {
                 User artist = artists.get(vote.getTargetId());
                 if (artist != null) {
-                    nomineeName = artist.getUsername();
+                    nomineeName = artist.shownName();
                     nomineeImage = artist.getPhotoUrl();
                 }
             }
@@ -364,9 +364,18 @@ public class VoteController {
                 if ("song".equalsIgnoreCase(v.getTargetType())) songIds.add(v.getTargetId());
                 else artistIds.add(v.getTargetId());
             }
+            // Name and picture of each pick. Artists go by the name people see
+            // (display name if set), like everywhere else in the app.
             Map<UUID, String> names = new HashMap<>();
-            for (Song s : songRepository.findAllById(songIds)) names.put(s.getSongId(), s.getTitle());
-            for (User u : userRepository.findAllById(artistIds)) names.put(u.getUserId(), u.getUsername());
+            Map<UUID, String> pictures = new HashMap<>();
+            for (Song s : songRepository.findAllById(songIds)) {
+                names.put(s.getSongId(), s.getTitle());
+                pictures.put(s.getSongId(), s.getArtworkUrl());
+            }
+            for (User u : userRepository.findAllById(artistIds)) {
+                names.put(u.getUserId(), u.shownName());
+                pictures.put(u.getUserId(), u.getPhotoUrl());
+            }
 
             List<Map<String, Object>> cast = new ArrayList<>();
             for (Vote v : votes) {
@@ -375,6 +384,7 @@ public class VoteController {
                 row.put("targetId", v.getTargetId());
                 row.put("genreId", v.getGenre() != null ? v.getGenre().getGenreId() : null);
                 row.put("nomineeName", names.getOrDefault(v.getTargetId(), "Unknown"));
+                row.put("nomineeArtworkUrl", pictures.get(v.getTargetId()));
                 row.put("voteDate", v.getVoteDate());
                 cast.add(row);
             }

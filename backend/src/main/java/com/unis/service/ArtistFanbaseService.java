@@ -641,6 +641,7 @@ public Map<String, Object> getArtistFanbase(
 
         Map<String, Object> completion = songCompletion(songId, currentStart, now, scoped, f);
         List<Map<String, Object>> sources = songSources(songId, currentStart, now, scoped, f);
+        String unit = seriesUnit(p);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("period", p);
@@ -651,8 +652,57 @@ public Map<String, Object> getArtistFanbase(
         result.put("repeatListenRatio", repeatListenRatio);
         result.put("completion", completion);
         result.put("sources", sources);
+        result.put("series", songPlaySeries(songId, unit, currentStart, now, scoped, f));   // ★ Song studio chart
+        result.put("seriesUnit", unit);
         result.put("availableJurisdictions", songAvailableJurisdictions(songId));
         return result;
+    }
+
+    // =======================================================================
+    // ★ Song studio: plays over time for the "Plays by day" chart.
+    // One bucket per hour (today), day (7/30/90 days), week (year) or month
+    // (all time), zero-filled by generate_series so the chart never skips a
+    // bucket. Same period window and cohort filters as the funnel totals.
+    // Buckets come back as text ("2026-12-20", or "2026-12-20T14:00" for
+    // hours) so no timezone shift happens on the way to the browser.
+    // =======================================================================
+    private static String seriesUnit(String period) {
+        switch (period) {
+            case "today": return "hour";
+            case "year":  return "week";
+            case "all":   return "month";
+            default:      return "day";
+        }
+    }
+
+    private List<Map<String, Object>> songPlaySeries(
+            UUID songId, String unit, LocalDateTime start, LocalDateTime end, boolean scoped, Filters f) {
+        // unit is one of four fixed words (seriesUnit), never request text.
+        LocalDateTime from = start;
+        if (!scoped) {
+            from = jdbc.queryForObject(
+                "SELECT MIN(played_at) FROM song_plays WHERE song_id = ?", LocalDateTime.class, songId);
+            if (from == null) return new ArrayList<>();
+        }
+        String fmt = "hour".equals(unit) ? "YYYY-MM-DD\"T\"HH24:00" : "YYYY-MM-DD";
+        List<Object> params = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(
+            "WITH b AS (SELECT generate_series(date_trunc('" + unit + "', ?::timestamp), " +
+            "date_trunc('" + unit + "', ?::timestamp), interval '1 " + unit + "') AS t) " +
+            "SELECT to_char(b.t, '" + fmt + "') AS t, COUNT(sp.play_id) AS plays " +
+            "FROM b LEFT JOIN song_plays sp ON sp.song_id = ? " +
+            "AND date_trunc('" + unit + "', sp.played_at) = b.t");
+        params.add(from);
+        params.add(end);
+        params.add(songId);
+        if (scoped) {
+            sql.append(" AND sp.played_at >= ? AND sp.played_at < ?");
+            params.add(start);
+            params.add(end);
+        }
+        sql.append(cohort(f, "sp.user_id", params));   // inside ON, so empty buckets stay
+        sql.append(" GROUP BY b.t ORDER BY b.t");
+        return jdbc.queryForList(sql.toString(), params.toArray());
     }
 
     // ★ home jurisdictions among this song's listeners → location dropdown.

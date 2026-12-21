@@ -1094,6 +1094,18 @@ public class MediaService {
         for (Song s : songs) s.setLikes(counts.getOrDefault(s.getSongId(), 0L).intValue());
     }
 
+    /**
+     * Sets each song's vote count (every vote it has received, all races and
+     * periods) with one grouped query. Counted the same way as an artist's
+     * total votes (UserService.getTotalVotesForArtist): one row per vote.
+     */
+    private void attachVoteCounts(List<Song> songs) {
+        if (songs == null || songs.isEmpty()) return;
+        Map<UUID, Long> counts = countBy("SELECT target_id AS id, COUNT(*) AS n FROM votes WHERE target_type = 'song' AND target_id IN (:ids) GROUP BY target_id",
+                songs.stream().map(Song::getSongId).collect(Collectors.toList()));
+        for (Song s : songs) s.setVoteCount(counts.getOrDefault(s.getSongId(), 0L));
+    }
+
     /** Sets each video's lifetime play count with one grouped query. */
     private void attachVideoPlayCounts(List<Video> videos) {
         if (videos == null || videos.isEmpty()) return;
@@ -1167,6 +1179,7 @@ public class MediaService {
         List<Song> songs = songRepository.findByArtistId(artistId);
         attachPlayCounts(songs);
         attachLikeCounts(songs);
+        attachVoteCounts(songs);
         initForCache(songs);
         return songs;
     }

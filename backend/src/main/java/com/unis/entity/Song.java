@@ -151,6 +151,11 @@ public class Song {
     @Transient
     private Integer likes;
 
+    // Votes this song has received, all races and periods (MediaService.getSongsByArtist).
+    // The artist dashboard's song list shows it beside plays and likes.
+    @Transient
+    private Long voteCount;
+
     // ── Removed songs ────────────────────────────────────────────────────
     // A removed song (deleted_at set) stays in the database so award history
     // and past leaderboards keep its title and artist. It must never be
