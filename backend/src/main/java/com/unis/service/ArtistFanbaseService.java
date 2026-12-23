@@ -205,6 +205,13 @@ public Map<String, Object> getArtistFanbase(
         result.put("repeatListenRatio", repeatListenRatio);
         result.put("completion", completion);    // ★ advanced
         result.put("sources", sources);           // ★ advanced
+        // ★ dashboard Home: plays per day for the "Last 7 days" bars. Windowed
+        // periods only (all-time has nothing that draws it).
+        if (scoped) {
+            String unit = seriesUnit(p);
+            result.put("series", artistPlaySeries(artistId, unit, currentStart, now, f));
+            result.put("seriesUnit", unit);
+        }
         // ★ item 5e: home jurisdictions of this artist's listeners → dropdown
         result.put("availableJurisdictions", availableJurisdictions(artistId));
         // ★ supporters split to /supporters — no longer returned here.
@@ -659,13 +666,24 @@ public Map<String, Object> getArtistFanbase(
     }
 
     // =======================================================================
-    // ★ Song studio: plays over time for the "Plays by day" chart.
-    // One bucket per hour (today), day (7/30/90 days), week (year) or month
-    // (all time), zero-filled by generate_series so the chart never skips a
-    // bucket. Same period window and cohort filters as the funnel totals.
-    // Buckets come back as text ("2026-12-20", or "2026-12-20T14:00" for
-    // hours) so no timezone shift happens on the way to the browser.
+    // ★ Plays over time: the Song studio's chart (one song) and the dashboard
+    // Home's bars (all of an artist's songs). One bucket per hour (today), day
+    // (7/30 days), week (year) or month (all time), zero-filled by
+    // generate_series so a chart never skips a bucket. Same period window and
+    // cohort filters as the funnel totals, so the bars add up to them.
+    //
+    // Timestamps are stored as UTC wall time; buckets follow New York's clock,
+    // or every day would roll over at 7 or 8 PM. They come back as text
+    // ("2026-12-20", or "2026-12-20T14:00" for hours) so no timezone shift
+    // happens on the way to the browser.
     // =======================================================================
+    private static final String SERIES_ZONE = "America/New_York";
+
+    /** SQL: a UTC timestamp expression as New York wall time. */
+    private static String localTime(String expr) {
+        return "((CAST(" + expr + " AS timestamp) AT TIME ZONE 'UTC') AT TIME ZONE '" + SERIES_ZONE + "')";
+    }
+
     private static String seriesUnit(String period) {
         switch (period) {
             case "today": return "hour";
@@ -677,29 +695,38 @@ public Map<String, Object> getArtistFanbase(
 
     private List<Map<String, Object>> songPlaySeries(
             UUID songId, String unit, LocalDateTime start, LocalDateTime end, boolean scoped, Filters f) {
-        // unit is one of four fixed words (seriesUnit), never request text.
         LocalDateTime from = start;
         if (!scoped) {
             from = jdbc.queryForObject(
                 "SELECT MIN(played_at) FROM song_plays WHERE song_id = ?", LocalDateTime.class, songId);
             if (from == null) return new ArrayList<>();
         }
+        return playSeries("sp.song_id = ?", songId, unit, from, end, f);
+    }
+
+    private List<Map<String, Object>> artistPlaySeries(
+            UUID artistId, String unit, LocalDateTime start, LocalDateTime end, Filters f) {
+        return playSeries("sp.song_id IN (SELECT song_id FROM songs WHERE artist_id = ?)",
+            artistId, unit, start, end, f);
+    }
+
+    // `whose` and `unit` are fixed text from the callers above, never request text.
+    private List<Map<String, Object>> playSeries(
+            String whose, UUID id, String unit, LocalDateTime from, LocalDateTime end, Filters f) {
         String fmt = "hour".equals(unit) ? "YYYY-MM-DD\"T\"HH24:00" : "YYYY-MM-DD";
         List<Object> params = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
-            "WITH b AS (SELECT generate_series(date_trunc('" + unit + "', ?::timestamp), " +
-            "date_trunc('" + unit + "', ?::timestamp), interval '1 " + unit + "') AS t) " +
+            "WITH b AS (SELECT generate_series(date_trunc('" + unit + "', " + localTime("?") + "), " +
+            "date_trunc('" + unit + "', " + localTime("?") + "), interval '1 " + unit + "') AS t) " +
             "SELECT to_char(b.t, '" + fmt + "') AS t, COUNT(sp.play_id) AS plays " +
-            "FROM b LEFT JOIN song_plays sp ON sp.song_id = ? " +
-            "AND date_trunc('" + unit + "', sp.played_at) = b.t");
+            "FROM b LEFT JOIN song_plays sp ON " + whose + " " +
+            "AND date_trunc('" + unit + "', " + localTime("sp.played_at") + ") = b.t " +
+            "AND sp.played_at >= ? AND sp.played_at < ?");
         params.add(from);
         params.add(end);
-        params.add(songId);
-        if (scoped) {
-            sql.append(" AND sp.played_at >= ? AND sp.played_at < ?");
-            params.add(start);
-            params.add(end);
-        }
+        params.add(id);
+        params.add(from);
+        params.add(end);
         sql.append(cohort(f, "sp.user_id", params));   // inside ON, so empty buckets stay
         sql.append(" GROUP BY b.t ORDER BY b.t");
         return jdbc.queryForList(sql.toString(), params.toArray());
