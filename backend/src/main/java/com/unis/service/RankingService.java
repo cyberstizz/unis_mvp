@@ -37,7 +37,9 @@ import java.util.UUID;
  *   <li>Votes count in a race only when the voter lives in that race's
  *       jurisdiction or inside it. Local races are decided by local voters;
  *       the Unis-wide race is decided by everyone. A Los Angeles fan's
- *       Unis-wide vote for a Harlem artist counts Unis-wide, not in Harlem.</li>
+ *       Unis-wide vote for a Harlem artist counts Unis-wide, not in Harlem.
+ *       A visitor has no home area, so their vote counts where it was filed:
+ *       Unis itself (VoteService), and never in a local race.</li>
  *   <li>Plays and likes count everywhere the artist competes, on the artist's
  *       home calendar day, from anyone who lives in an open area (or plays
  *       without signing in). Visitors' plays and likes still count for the
@@ -350,7 +352,7 @@ public class RankingService {
                   __VOTE_GENRE__
                   AND v.vote_date BETWEEN :startDate AND :endDate
                   AND v.jurisdiction_id IN (:related)
-                  AND voter.jurisdiction_id IN (:thisAndChildren)
+                  AND COALESCE(voter.jurisdiction_id, v.jurisdiction_id) IN (:thisAndChildren)
                   AND (voter.deleted_at IS NULL OR voter.deleted_at >= :closesAt)
                 GROUP BY v.target_id
             ) v ON v.target_id = s.song_id
@@ -414,7 +416,7 @@ public class RankingService {
                   __VOTE_GENRE__
                   AND v.vote_date BETWEEN :startDate AND :endDate
                   AND v.jurisdiction_id IN (:related)
-                  AND voter.jurisdiction_id IN (:thisAndChildren)
+                  AND COALESCE(voter.jurisdiction_id, v.jurisdiction_id) IN (:thisAndChildren)
                   AND (voter.deleted_at IS NULL OR voter.deleted_at >= :closesAt)
                 GROUP BY v.target_id
             ) v ON v.target_id = u.user_id

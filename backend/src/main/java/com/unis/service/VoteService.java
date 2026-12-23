@@ -150,15 +150,6 @@ public class VoteService {
 
         UUID userId = vote.getUser().getUserId();
 
-        // Visitors (joined from outside an open area) can't vote until their
-        // own city opens. VoteController checks first; this is the backstop
-        // for any other caller.
-        User voterAccount = userRepository.findById(userId).orElse(null);
-        if (com.unis.service.VisitorService.isVisitor(voterAccount)) {
-            throw new VoteRejectedException(org.springframework.http.HttpStatus.FORBIDDEN, "VISITOR_NO_VOTE",
-                com.unis.service.VisitorService.voteRefusal(voterAccount));
-        }
-
         LocalDate voteDate = vote.getVoteDate() != null ? vote.getVoteDate() : raceClock.todayForUser(userId);
         vote.setVoteDate(voteDate);
 
@@ -184,7 +175,8 @@ public class VoteService {
         //    in no race the voter doesn't live in. So a Downtown Harlem voter
         //    backing a Downtown Harlem artist counts in Downtown Harlem and
         //    Harlem; backing a Los Angeles artist counts only in races they
-        //    share (Unis-wide, once that race is open).
+        //    share: Unis-wide. A visitor has no home area yet, so their vote
+        //    is always Unis-wide.
         //    Whatever jurisdiction the client sent is ignored.
         // =====================================================================
         Jurisdiction race = resolveSharedRace(userId, nomineeHome);
@@ -256,13 +248,29 @@ public class VoteService {
     }
 
     /**
+     * Where a person votes from: their home area, or Unis itself for a visitor
+     * (joined from outside an open area). From Unis, the only race they share
+     * with anyone is the Unis-wide one, so a visitor can back any act without
+     * touching a local race. Null when a member has no home area.
+     */
+    private Jurisdiction votingHome(User voter) {
+        if (voter == null) return null;
+        if (voter.getJurisdiction() != null) {
+            return jurisdictionRepository.findById(voter.getJurisdiction().getJurisdictionId()).orElse(null);
+        }
+        if (!VisitorService.isVisitor(voter)) return null;
+        return jurisdictionRepository.findTopLevelJurisdictions().stream()
+            .filter(j -> "Unis".equalsIgnoreCase(j.getName()))
+            .findFirst().orElse(null);
+    }
+
+    /**
      * The deepest open race holding both this voter and the nominee's home,
      * or null when they share none.
      */
     private Jurisdiction resolveSharedRace(UUID voterId, Jurisdiction nomineeHome) {
         User voter = userRepository.findById(voterId).orElse(null);
-        Jurisdiction voterHome = voter == null || voter.getJurisdiction() == null ? null
-            : jurisdictionRepository.findById(voter.getJurisdiction().getJurisdictionId()).orElse(null);
+        Jurisdiction voterHome = votingHome(voter);
         if (voterHome == null || voterHome.getPath() == null || voterHome.getPath().isEmpty()) {
             throw new VoteRejectedException(org.springframework.http.HttpStatus.FORBIDDEN, "VOTER_NO_HOME",
                 "Your account doesn't have a home area yet, so your vote can't be counted. Set your location and try again.");
@@ -393,15 +401,13 @@ public class VoteService {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new RuntimeException("User not found: " + userId));
         
-        Jurisdiction userJurisdiction = user.getJurisdiction();
-        if (userJurisdiction == null) {
+        // A visitor's list is just Unis.
+        Jurisdiction home = votingHome(user);
+        if (home == null) {
             return new ArrayList<>();
         }
 
-        Jurisdiction userJurWithPath = jurisdictionRepository.findById(userJurisdiction.getJurisdictionId())
-            .orElseThrow(() -> new RuntimeException("User jurisdiction not found"));
-        
-        String userPath = userJurWithPath.getPath();
+        String userPath = home.getPath();
         if (userPath == null || userPath.isEmpty()) {
             return new ArrayList<>();
         }

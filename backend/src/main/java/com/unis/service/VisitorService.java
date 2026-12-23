@@ -31,8 +31,9 @@ import java.util.UUID;
  * row, and the person couldn't sign in until their city opened. Now it also
  * creates a real account marked visitor:
  *
- *   Can     listen, like, make playlists, follow, comment, message
- *   Can't   vote (VoteController / VoteService) or upload songs, videos or
+ *   Can     listen, like, make playlists, follow, comment, message, and vote
+ *           for any act in the Unis-wide race (VoteService.votingHome)
+ *   Can't   vote in a local race, or upload songs, videos or
  *           artist photos (MediaController, ArtistPhotoController)
  *   Charts  their plays and likes still count for the artist (play counts,
  *           points, earnings) but stay out of the race standings
@@ -280,13 +281,6 @@ public class VisitorService {
         return u != null && Boolean.TRUE.equals(u.getVisitor());
     }
 
-    /** The reason a visitor's vote is refused (VoteController, VoteService). */
-    public static String voteRefusal(User u) {
-        String city = blank(u.getVisitorCity()) ? "your city" : u.getVisitorCity();
-        return "Voting is for people who live in an open area. You're visiting from " + label(u)
-                + ", so your vote opens the day " + city + " does.";
-    }
-
     /** The reason a visitor's upload is refused (MediaController, ArtistPhotoController). */
     public static String uploadRefusal(User u) {
         String city = blank(u.getVisitorCity()) ? "your city" : u.getVisitorCity();
@@ -331,12 +325,12 @@ public class VisitorService {
         String place = blank(city) ? "your city" : city;
         String artists = blank(city) ? "Awards for local artists" : "Awards for " + city + " artists";
         EmailLayout mail = EmailLayout.start(appBaseUrl, EmailTheme.of(theme), "You’re in, " + place,
-                        "Listen, like and message now. Voting opens the day " + place + " does.", "Welcome")
+                        "Listen, like and vote Unis-wide now. " + place + "’s own races open when " + place + " does.", "Welcome")
                 .intro("Welcome to Unis", "You’re in, " + place + ".",
-                        "Your visitor account is ready. Unis is open in Harlem first, and voting opens the day "
-                                + place + " does.")
-                .twoLists("Open to you now", EmailBrand.UP, List.of("Listen", "Like", "Make playlists", "Message anyone"),
-                        "When " + place + " opens", themeInk(theme), List.of("Vote", artists))
+                        "Your visitor account is ready. Unis is open in Harlem first. Your votes count in the Unis-wide race "
+                                + "today, and " + place + "’s own races start the day it opens.")
+                .twoLists("Open to you now", EmailBrand.UP, List.of("Listen and like", "Vote Unis-wide", "Make playlists", "Message anyone"),
+                        "When " + place + " opens", themeInk(theme), List.of("Vote in your own city’s races", artists))
                 .button("Start listening", appBaseUrl + "/login");
         if (!blank(referralCode)) {
             mail.codeBox("Bring " + place + " closer", referralCode.trim(),

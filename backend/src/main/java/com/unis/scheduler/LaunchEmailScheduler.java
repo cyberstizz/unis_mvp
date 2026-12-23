@@ -228,11 +228,11 @@ public class LaunchEmailScheduler {
         String city = m.city() == null || m.city().isBlank() ? "your city" : m.city();
         EmailLayout layout = EmailLayout.start(appBaseUrl, EmailTheme.of(m.theme()),
                         "Unis is open",
-                        m.visitor() ? "Harlem’s music is live. Come listen." : "Harlem’s first races are on. Come vote.",
+                        m.visitor() ? "Harlem’s music is live. Come listen and vote." : "Harlem’s first races are on. Come vote.",
                         "Now open")
                 .intro("The doors are open", "You’re in, " + name + ".",
                         m.visitor()
-                            ? "Unis is live in Harlem. Sign in to listen, like and make playlists. Voting opens when " + city + " does."
+                            ? "Unis is live in Harlem. Sign in, listen, and vote for anyone you love in the Unis-wide race. Races for " + city + " start when it opens."
                             : "You joined before we opened, and today Unis is live. Sign in, hear who’s in the race, and cast your first vote.")
                 .button("Open Unis", appBaseUrl + "/login");
         if (m.code() != null && !m.code().isBlank()) {

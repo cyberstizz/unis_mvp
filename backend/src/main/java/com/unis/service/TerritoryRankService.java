@@ -313,7 +313,8 @@ public class TerritoryRankService {
         ),
         vote_pts AS (
             -- A vote counts in a jurisdiction only when the voter lives there
-            -- or inside it; local ranks are decided by local voters.
+            -- or inside it; local ranks are decided by local voters. A visitor
+            -- has no home, so theirs counts where it was filed: Unis itself.
             SELECT v.target_id AS artist_id,
                    vc.anc_id   AS jurisdiction_id,
                    SUM(CASE vi.name
@@ -328,7 +329,7 @@ public class TerritoryRankService {
             FROM votes v
             JOIN voting_intervals vi ON vi.interval_id = v.interval_id
             JOIN users voter ON voter.user_id = v.user_id
-            JOIN jur_closure vc ON vc.leaf_id = voter.jurisdiction_id
+            JOIN jur_closure vc ON vc.leaf_id = COALESCE(voter.jurisdiction_id, v.jurisdiction_id)
             WHERE v.target_type = 'artist'
               AND v.vote_date BETWEEN :start AND :end
               AND voter.deleted_at IS NULL
