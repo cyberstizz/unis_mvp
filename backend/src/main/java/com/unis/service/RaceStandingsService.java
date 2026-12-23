@@ -182,7 +182,7 @@ public class RaceStandingsService {
         // Final: the recorded winner goes first, so the board and the award
         // never disagree (a voter leaving since the close can nudge the numbers).
         UUID winnerId = null;
-        List<Award> awards = awardRepository.findByFilters(
+        List<Award> awards = awardRepository.findRaceWinners(
             type, jurisdictionId, genreId, interval.getIntervalId(), previous[0], previous[1]);
         if (!awards.isEmpty()) {
             winnerId = awards.get(0).getTargetId();

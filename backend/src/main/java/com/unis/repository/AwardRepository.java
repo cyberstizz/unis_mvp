@@ -58,6 +58,35 @@ public interface AwardRepository extends JpaRepository<Award, UUID> {
         @Param("endDate") LocalDate endDate
     );
 
+    /**
+     * The OVERALL race's winners: every genre together (genre_id IS NULL).
+     * A genre's own winners never come back from here.
+     */
+    @Query(value = """
+        SELECT * FROM awards a
+        WHERE a.genre_id IS NULL
+          AND (:targetType IS NULL OR a.target_type = :targetType)
+          AND (:jurisdictionId IS NULL OR a.jurisdiction_id = :jurisdictionId)
+          AND (:intervalId IS NULL OR a.interval_id = :intervalId)
+          AND a.award_date BETWEEN :startDate AND :endDate
+        ORDER BY a.award_date DESC, a.total_points DESC
+        """, nativeQuery = true)
+    List<Award> findOverall(
+        @Param("targetType") String targetType,
+        @Param("jurisdictionId") UUID jurisdictionId,
+        @Param("intervalId") UUID intervalId,
+        @Param("startDate") LocalDate startDate,
+        @Param("endDate") LocalDate endDate
+    );
+
+    /** One race's winners. A null genre is the overall race, not "any genre". */
+    default List<Award> findRaceWinners(String targetType, UUID jurisdictionId, UUID genreId,
+                                        UUID intervalId, LocalDate startDate, LocalDate endDate) {
+        return genreId == null
+            ? findOverall(targetType, jurisdictionId, intervalId, startDate, endDate)
+            : findByFilters(targetType, jurisdictionId, genreId, intervalId, startDate, endDate);
+    }
+
     // =========================================================================
     // DUPLICATE CHECK METHODS
     // =========================================================================
@@ -101,6 +130,23 @@ public interface AwardRepository extends JpaRepository<Award, UUID> {
         @Param("targetType") String targetType,
         @Param("jurisdictionId") UUID jurisdictionId,
         @Param("genreId") UUID genreId,
+        @Param("intervalId") UUID intervalId,
+        @Param("awardDate") LocalDate awardDate
+    );
+
+    /** Has the overall race (every genre together) been decided for this slot? */
+    @Query(value = """
+        SELECT CASE WHEN COUNT(*) > 0 THEN true ELSE false END
+        FROM awards a
+        WHERE a.genre_id IS NULL
+          AND a.target_type = :targetType
+          AND a.jurisdiction_id = :jurisdictionId
+          AND a.interval_id = :intervalId
+          AND a.award_date = :awardDate
+        """, nativeQuery = true)
+    boolean existsOverallAward(
+        @Param("targetType") String targetType,
+        @Param("jurisdictionId") UUID jurisdictionId,
         @Param("intervalId") UUID intervalId,
         @Param("awardDate") LocalDate awardDate
     );

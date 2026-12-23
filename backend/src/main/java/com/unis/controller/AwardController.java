@@ -66,7 +66,8 @@ public class AwardController {
 
     /**
      * GET /api/v1/awards/past
-     * Past awards/milestones (legacy endpoint — winner only)
+     * Past winners. With genreId, that genre's race. Without it, the overall
+     * race: every genre together, one winner per period.
      */
     @GetMapping("/past")
     public ResponseEntity<List<Award>> getPastAwards(
@@ -82,7 +83,8 @@ public class AwardController {
 
     /**
      * GET /api/v1/awards/period-leaderboard
-     * Returns the winner + top N candidates for a specific period.
+     * Returns the winner + top N candidates for a specific period. Leave
+     * genreId out for the overall race (every genre together).
      * Backs the redesigned Milestones page.
      */
     @GetMapping("/period-leaderboard")
@@ -91,7 +93,7 @@ public class AwardController {
             @RequestParam LocalDate startDate,
             @RequestParam LocalDate endDate,
             @RequestParam UUID jurisdictionId,
-            @RequestParam UUID genreId,
+            @RequestParam(required = false) UUID genreId,
             @RequestParam UUID intervalId,
             @RequestParam(defaultValue = "5") int limit) {
         PeriodLeaderboardDto result = awardService.getPeriodLeaderboard(

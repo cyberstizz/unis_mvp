@@ -108,7 +108,7 @@ public class AwardCardService {
                 (rs, i) -> adminView(row(rs)), date);
     }
 
-    private static final String ORDER = "ORDER BY vi.duration_days DESC, j.name, g.name, a.target_type";
+    private static final String ORDER = "ORDER BY vi.duration_days DESC, j.depth NULLS FIRST, j.name, g.name NULLS FIRST, a.target_type";
 
     /** The admin view of these awards, in announcement order (SocialDraftService). */
     public List<Map<String, Object>> adminCards(Collection<UUID> awardIds) {
@@ -131,8 +131,15 @@ public class AwardCardService {
         if (!email.isConfigured()) return 0;
         // Only recent awards, so a long outage can't send a pile of old news.
         List<UUID> pending = jdbc.query(
-                "SELECT award_id FROM awards WHERE winner_notified_at IS NULL " +
-                "AND created_at >= NOW() - INTERVAL '3 days' ORDER BY created_at LIMIT ?",
+                // Someone who won a place overall also won their genre there: one
+                // email, for the bigger win.
+                "SELECT a.award_id FROM awards a WHERE a.winner_notified_at IS NULL " +
+                "AND a.created_at >= NOW() - INTERVAL '3 days' " +
+                "AND NOT (a.genre_id IS NOT NULL AND EXISTS (SELECT 1 FROM awards o WHERE o.genre_id IS NULL " +
+                "  AND o.target_type = a.target_type AND o.target_id = a.target_id " +
+                "  AND o.jurisdiction_id = a.jurisdiction_id AND o.interval_id = a.interval_id " +
+                "  AND o.award_date = a.award_date)) " +
+                "ORDER BY a.created_at LIMIT ?",
                 (rs, i) -> rs.getObject(1, UUID.class), Math.max(1, emailLimitPerRun));
         int sent = 0, skipped = 0, failed = 0;
         for (UUID id : pending) {
@@ -232,7 +239,7 @@ public class AwardCardService {
         boolean minor = dob != null && Period.between(dob, LocalDate.now(HARLEM)).getYears() < ArtistPhotoService.PUBLIC_PHOTO_MIN_AGE;
         String unit = UNIT.getOrDefault(interval, "Day");
         String kind = "song".equals(targetType) ? "Song" : "Artist";
-        String title = jurisdiction + "'s " + (genre.isEmpty() ? "" : genre + " ") + kind + " of the " + unit;
+        String title = jurisdiction + ("Unis".equals(jurisdiction) ? " " : "'s ") + (genre.isEmpty() ? "" : genre + " ") + kind + " of the " + unit;
 
         m.put("awardId", awardId);
         m.put("edition", rs.getLong("edition"));

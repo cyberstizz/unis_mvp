@@ -173,10 +173,11 @@ public class AwardService {
     }
 
     // PURE READ. Award rows are produced exclusively by the scheduled crons.
+    // No genre = the overall race (its own award), never a pick among genres.
     // Computing/fabricating on read stamped award_date by page-view time and
     // scattered off-cadence rows across jurisdictions (the uptown 07-16 anomaly).
     // If the slot is empty, it's empty — the client renders an honest empty state.
-    List<Award> awards = awardRepository.findByFilters(
+    List<Award> awards = awardRepository.findRaceWinners(
             type, jurisdictionId, genreId, intervalId, startDate, endDate);
 
     if (awards.isEmpty()) {
@@ -222,7 +223,7 @@ public PeriodLeaderboardDto getPeriodLeaderboard(String type, LocalDate startDat
 
     // 1. The saved winner, if the close job has decided this period.
     List<Award> awards = closed
-        ? awardRepository.findByFilters(type, jurisdictionId, genreId, intervalId, startDate, endDate)
+        ? awardRepository.findRaceWinners(type, jurisdictionId, genreId, intervalId, startDate, endDate)
         : new ArrayList<>();
     Award winner = awards.isEmpty() ? null : awards.get(0);
     if (winner != null) {
@@ -369,6 +370,50 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
     }
 
     /**
+     * Fills in winners for a past period that was decided before the overall
+     * race existed (OverallRaceBackfill). Ranks that period's own votes, plays
+     * and likes. Adds no score and sends no winner email or social post: this
+     * is history, not news.
+     *
+     * @param everyGenre true for Unis itself, which had no races at all before
+     * @return how many award rows were created
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = false)
+    @CacheEvict(value = {"awards", "leaderboards", "standings"}, allEntries = true)
+    public int fillPastPeriod(UUID jurisdictionId, UUID intervalId, LocalDate awardDate, boolean everyGenre) {
+        VotingInterval interval = votingIntervalRepository.findById(intervalId).orElse(null);
+        if (interval == null || !RaceClockService.INTERVAL_NAMES.contains(interval.getName())) return 0;
+        LocalDate[] period = RaceClockService.periodContaining(interval.getName(), awardDate);
+        if (!raceClock.isClosed(jurisdictionId, period[1])) return 0;
+
+        List<UUID> genres = new ArrayList<>();
+        if (everyGenre) genres.addAll(genreRepository.findAllGenreIds());
+        genres.add(null);
+
+        int created = 0;
+        for (UUID genId : genres) {
+            for (String type : List.of("song", "artist")) {
+                if (computeSingleWinnerAward(type, jurisdictionId, genId, intervalId, period[0], period[1], interval, false)) {
+                    created++;
+                }
+            }
+        }
+        if (created > 0) {
+            entityManager.createNativeQuery(
+                    "UPDATE awards SET winner_notified_at = NOW(), social_handled_at = NOW(), "
+                    + "social_status = 'skipped', social_error = 'Past winner, filled in later.' "
+                    + "WHERE jurisdiction_id = :jurisdictionId AND interval_id = :intervalId AND award_date = :awardDate "
+                    + "AND social_handled_at IS NULL AND winner_notified_at IS NULL "
+                    + (everyGenre ? "" : "AND genre_id IS NULL"))
+                .setParameter("jurisdictionId", jurisdictionId)
+                .setParameter("intervalId", intervalId)
+                .setParameter("awardDate", period[1])
+                .executeUpdate();
+        }
+        return created;
+    }
+
+    /**
      * @return how many award rows were created
      */
     private int computeAwardsInternal(LocalDate awardDate, UUID intervalId, UUID jurisdictionId, UUID genreId) {
@@ -384,7 +429,16 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
             jurisdictions = jurisdictionRepository.findVotingEnabledJurisdictionIds();
         }
 
-        List<UUID> genres = genreId != null ? List.of(genreId) : genreRepository.findAllGenreIds();
+        // Every genre's race, plus the OVERALL race (null): all genres together,
+        // one Song and one Artist for the whole place. For Unis itself, that is
+        // the site-wide winner.
+        List<UUID> genres;
+        if (genreId != null) {
+            genres = List.of(genreId);
+        } else {
+            genres = new ArrayList<>(genreRepository.findAllGenreIds());
+            genres.add(null);
+        }
 
         VotingInterval interval = votingIntervalRepository.findById(intervalId).orElse(null);
         if (interval == null) {
@@ -410,10 +464,10 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
                 continue;
             }
             for (UUID genId : genres) {
-                if (computeSingleWinnerAward("song", jurId, genId, intervalId, startDate, endDate, interval)) {
+                if (computeSingleWinnerAward("song", jurId, genId, intervalId, startDate, endDate, interval, true)) {
                     awardsCreated++;
                 }
-                if (computeSingleWinnerAward("artist", jurId, genId, intervalId, startDate, endDate, interval)) {
+                if (computeSingleWinnerAward("artist", jurId, genId, intervalId, startDate, endDate, interval, true)) {
                     awardsCreated++;
                 }
             }
@@ -426,13 +480,17 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
 
     /**
      * Compute a SINGLE winner for one category/jurisdiction/genre/interval/date.
+     * A null genreId is the overall race: every genre together.
      * Uses the full weighted voting + tiebreaker cascade.
      */
     private boolean computeSingleWinnerAward(String targetType, UUID jurisdictionId, UUID genreId,
                                               UUID intervalId, LocalDate startDate, LocalDate awardDate,
-                                              VotingInterval interval) {
-        
-        if (awardRepository.existsAwardForCategory(targetType, jurisdictionId, genreId, intervalId, awardDate)) {
+                                              VotingInterval interval, boolean addScore) {
+
+        boolean decided = genreId == null
+            ? awardRepository.existsOverallAward(targetType, jurisdictionId, intervalId, awardDate)
+            : awardRepository.existsAwardForCategory(targetType, jurisdictionId, genreId, intervalId, awardDate);
+        if (decided) {
             log.info("Award already exists for {} in jurisdiction {} on {}", targetType, jurisdictionId, awardDate);
             return false;
         }
@@ -463,7 +521,7 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
         Award award = Award.builder()
             .targetType(targetType)
             .targetId(winner.targetId)
-            .genre(genreRepository.findById(genreId).orElse(null))
+            .genre(genreId == null ? null : genreRepository.findById(genreId).orElse(null))
             .jurisdiction(jurisdictionRepository.findById(jurisdictionId).orElse(null))
             .interval(interval)
             .awardDate(awardDate)
@@ -485,7 +543,7 @@ private LeaderboardEntryDto hydrateLeaderboardEntry(CandidateResult c, String ty
         
         log.info("✓ Award SAVED with ID: {} for {} winner in jurisdiction {} with {} total points ({} vote + {} engagement) ({} votes, {} plays, {} likes) (determined by {})", savedAward.getAwardId(), targetType, jurisdictionId, winner.totalPoints, winner.weightedPoints, winner.engagementPoints, winner.rawVoteCount, winner.playsCount, winner.likesCount, winner.determinationMethod);
         
-        scoreUpdateService.onAward(winner.targetId, awardPoints);
+        if (addScore) scoreUpdateService.onAward(winner.targetId, awardPoints);
         
         return true;
     }

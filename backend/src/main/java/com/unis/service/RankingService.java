@@ -101,8 +101,8 @@ public class RankingService {
     /**
      * Standings for display (nominees, leaderboards, live boards, the Charts
      * page). Cached for a minute in the "leaderboards" cache. Never used to
-     * decide a winner. A null genreId ranks across all genres (Charts only —
-     * awards are always per genre).
+     * decide a winner. A null genreId ranks every genre together: the
+     * overall race, which has its own winner (AwardService).
      */
     // sync = true: when the entry is missing (expired, or cleared by a vote),
     // the first request computes it and any others asking for the same board
