@@ -25,8 +25,8 @@ import java.util.UUID;
  *   GET  /api/v1/admin/digest/preview?asUserId=  as another reader gets it (an artist, say)
  *   POST /api/v1/admin/digest/send-test          sends your own email to your own inbox
  *
- * Built from live standings, exactly like Sunday's run. Neither call touches
- * the weekly run's once-a-day guard.
+ * Built exactly like Sunday's run: launch and invites before launch day, live
+ * standings after. Neither call touches the weekly run's once-a-day guard.
  */
 @RestController
 @RequestMapping("/api/v1/admin/digest")
@@ -48,7 +48,7 @@ public class AdminDigestController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "No active account with that ID"));
         }
         WeeklyDigestRenderer.Rendered email =
-            WeeklyDigestRenderer.render(digestService.build(who.get(), digestService.newRun()));
+            digestService.render(who.get(), digestService.newRun());
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("recipient", who.get().username());
@@ -72,7 +72,7 @@ public class AdminDigestController {
         }
         Recipient r = who.get();
         WeeklyDigestRenderer.Rendered email =
-            WeeklyDigestRenderer.render(digestService.build(r, digestService.newRun()));
+            digestService.render(r, digestService.newRun());
         boolean ok = emailService.send(r.email(), "[Test] " + email.subject(), email.html(), email.text(),
             Map.of("List-Unsubscribe", "<" + digestService.unsubscribeUrl(r) + ">"), "weekly_digest_test");
         if (!ok) {

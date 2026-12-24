@@ -34,6 +34,10 @@ import java.util.UUID;
  * area one level up instead of an empty chart. Never higher than one level,
  * and never all of Unis, which has its own line.
  *
+ * <p><b>Before launch day</b> (unis.launch-date, Harlem time) there are no
+ * rankings to send: {@link #render} gives the launch-and-invite email
+ * (PrelaunchSundayEmail) instead, and switches back by itself on launch day.
+ *
  * <p><b>Dates</b> are the reader's own: the week is Monday to Sunday on their
  * clock, and "closes tonight" is true when their today is that Sunday.
  */
@@ -60,6 +64,7 @@ public class WeeklyDigestService {
         FROM users u
         """;
 
+    private static final ZoneId HARLEM = ZoneId.of("America/New_York");
     private static final DateTimeFormatter MONTH_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US);
 
     private final JdbcTemplate jdbc;
@@ -72,6 +77,7 @@ public class WeeklyDigestService {
     private final String apiBaseUrl;
     private final String mediaBaseUrl;
     private final String postalAddress;
+    private final LocalDate launchDate;
 
     public WeeklyDigestService(JdbcTemplate jdbc,
                                RaceStandingsService standingsService,
@@ -81,7 +87,8 @@ public class WeeklyDigestService {
                                @Value("${unis.app-base-url:http://localhost:5173}") String appBaseUrl,
                                @Value("${unis.api-base-url:http://localhost:8080}") String apiBaseUrl,
                                @Value("${unis.media-base-url:https://cdn.unismusic.com}") String mediaBaseUrl,
-                               @Value("${unis.mail.postal-address:}") String postalAddress) {
+                               @Value("${unis.mail.postal-address:}") String postalAddress,
+                               @Value("${unis.launch-date:2027-01-01}") String launchDate) {
         this.jdbc = jdbc;
         this.standingsService = standingsService;
         this.rankingService = rankingService;
@@ -91,6 +98,7 @@ public class WeeklyDigestService {
         this.apiBaseUrl = trimSlash(apiBaseUrl);
         this.mediaBaseUrl = trimSlash(mediaBaseUrl);
         this.postalAddress = postalAddress == null ? "" : postalAddress.trim();
+        this.launchDate = LocalDate.parse(launchDate.trim());
     }
 
     // =========================================================================
@@ -133,6 +141,30 @@ public class WeeklyDigestService {
     // =========================================================================
     // BUILD
     // =========================================================================
+
+    /** This Sunday's email for one reader: launch and invites before launch day, rankings from then on. */
+    public WeeklyDigestRenderer.Rendered render(Recipient r, Run run) {
+        LocalDate today = LocalDate.now(HARLEM);
+        return today.isBefore(launchDate)
+            ? PrelaunchSundayEmail.render(prelaunch(r, today))
+            : WeeklyDigestRenderer.render(build(r, run));
+    }
+
+    private PrelaunchSundayEmail.Data prelaunch(Recipient r, LocalDate today) {
+        return jdbc.queryForObject("""
+            SELECT u.referral_code, COALESCE(u.visitor, FALSE) AS visitor, u.visitor_city,
+                   (SELECT COUNT(DISTINCT m.user_id) FROM referrals f
+                      JOIN users m ON m.user_id = f.referred_id AND m.deleted_at IS NULL
+                     WHERE f.referrer_id = u.user_id) AS joined
+            FROM users u WHERE u.user_id = ?
+            """, (rs, i) -> {
+                String city = rs.getString("visitor_city");
+                return new PrelaunchSundayEmail.Data(
+                    r.username(), r.artist(), rs.getString("referral_code"), rs.getInt("joined"),
+                    !rs.getBoolean("visitor") ? null : city == null || city.isBlank() ? "your city" : city.trim(),
+                    today, launchDate, appBaseUrl, unsubscribeUrl(r), postalAddress, r.theme());
+            }, r.userId());
+    }
 
     public WeeklyDigest build(Recipient r, Run run) {
         UUID weekly = weeklyIntervalId();

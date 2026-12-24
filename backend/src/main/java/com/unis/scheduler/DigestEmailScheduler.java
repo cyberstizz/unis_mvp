@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 import com.unis.entity.CronExecution;
 import com.unis.repository.CronExecutionRepository;
 import com.unis.service.EmailService;
-import com.unis.service.digest.WeeklyDigest;
 import com.unis.service.digest.WeeklyDigestRenderer;
 import com.unis.service.digest.WeeklyDigestService;
 import com.unis.service.digest.WeeklyDigestService.Recipient;
@@ -24,7 +23,8 @@ import java.util.Optional;
  * Who gets it: everyone with email notifications on, a confirmed email, and
  * an active account. Each reader's email is built from the live standings
  * (WeeklyDigestService) and drawn by WeeklyDigestRenderer; Resend is just
- * the pipe (EmailService.send).
+ * the pipe (EmailService.send). Before launch day it carries no rankings, only
+ * the opening date and the reader's invite code (PrelaunchSundayEmail).
  *
  * When: Sunday 13:00 UTC by default -- 9 AM in New York in summer, 8 AM in
  * winter -- so the email lands on the last day of the week, while votes can
@@ -117,8 +117,7 @@ public class DigestEmailScheduler {
             }
             attempted++;
             try {
-                WeeklyDigest digest = digestService.build(r, run);
-                WeeklyDigestRenderer.Rendered email = WeeklyDigestRenderer.render(digest);
+                WeeklyDigestRenderer.Rendered email = digestService.render(r, run);
                 boolean ok = emailService.send(r.email(), email.subject(), email.html(), email.text(),
                     Map.of("List-Unsubscribe", "<" + digestService.unsubscribeUrl(r) + ">",
                            // RFC 8058: lets Gmail/Yahoo/Apple Mail show their own
