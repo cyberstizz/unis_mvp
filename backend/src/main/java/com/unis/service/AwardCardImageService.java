@@ -7,9 +7,7 @@ import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
 import java.awt.*;
-import java.awt.font.TextAttribute;
 import java.awt.geom.Ellipse2D;
-import java.awt.geom.GeneralPath;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -22,6 +20,8 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -30,12 +30,13 @@ import java.util.concurrent.TimeUnit;
  * Draws a winner's share card as a PNG on the server, so the social drafts
  * job (SocialDraftService) has an image file to hand Instagram and TikTok.
  *
- * A Java copy of the browser's card (unis-sample src/utils/awardCard.js, the
- * 1080×1350 "post" shape, blue theme): night sky deepening into the theme
- * colour, equalizer skyline, wordmark, award line, the picture in its foil
- * with the edge and badge (◆ Chrome · № 048), the name, "by" line for songs,
- * the jurisdiction · genre · period line, and "Decided by …". If you change
- * one, change the other.
+ * ★ Dec 2026, the record card: a Java copy of the browser's picture
+ * (unis-sample src/utils/awardCard.js, the 1080×1350 "post" shape, blue
+ * logo). "Harlem picked Lenox Kane." over the award card: the winner's photo
+ * as the label of a record, or the record sliding out from behind the song's
+ * cover. The finish is the length of the race: silver (Day), rainbow (Week),
+ * gold (Month, Quarter, Half-Year), black with stars (Year). The colours come
+ * from the picture. If you change one, change the other.
  *
  * Fonts (Inter, Instrument Serif) and the wordmark live in
  * src/main/resources/cards/, so the server draws the same type as the site.
@@ -55,20 +56,34 @@ public class AwardCardImageService {
     public static final int H = 1350;
 
     private static final Color ACCENT = hex("#163387"); // blue theme
-    private static final int[] BLACK = {7, 8, 12};
-    private static final int[] WHITE = {255, 255, 255};
+    private static final int[] NIGHT = {8, 9, 15};
 
-    private static final String[] RAINBOW = {"#fb6f7e", "#f9c25c", "#5ef08a", "#5fd2fb", "#b27cf6"};
-    private static final Map<String, String[]> FOIL_EDGE = Map.of(
-            "chrome", new String[]{"#f4f7fb", "#9aa6b8", "#ffffff", "#7d889b", "#e8edf5"},
-            "gold", new String[]{"#fff1c2", "#d6a23a", "#fff6d6", "#a8741c", "#f3d27a"},
-            "prism", RAINBOW,
-            "cosmos", new String[]{"#fb6f7e", "#f9c25c", "#5ef08a", "#5fd2fb", "#b27cf6", "#9fe7ff"});
-    private static final Map<String, String[]> FOIL_INFO = Map.of( // name, ink
-            "chrome", new String[]{"Chrome", "#d9e1ee"},
-            "prism", new String[]{"Prism", "#c7b8ff"},
-            "gold", new String[]{"Gold", "#f3d27a"},
-            "cosmos", new String[]{"Cosmos", "#9fe7ff"});
+    /**
+     * The four finishes. disc: the colours around the record, starting at
+     * `turn` degrees from the top, evenly spaced. edge: the card's rim, corner
+     * to corner. ink: the award's name (left to right, or top to bottom for
+     * the metals).
+     */
+    private record Finish(double turn, String[] disc, String[] edge, String[] ink, boolean metal) { }
+
+    private static final Finish SILVER = new Finish(20,
+            new String[]{"#f5f8fc", "#8f9aac", "#dfe5ee", "#76818f", "#f2f5fa", "#8a95a7", "#e3e8f0", "#7b8696", "#f5f8fc"},
+            new String[]{"#ffffff", "#8d97a8", "#eef2f8", "#6f7a8c", "#f8fafc", "#9aa5b6"},
+            new String[]{"#ffffff", "#c3ccd9"}, true);
+    private static final Finish RAINBOW = new Finish(10,
+            new String[]{"#ff8fa8", "#ffd27d", "#b8f7a0", "#7df0dc", "#7fc4ff", "#b79bff", "#ff9be0", "#ffb48a",
+                    "#eaf58c", "#8af7c0", "#86d2ff", "#b0a0ff", "#ff8fa8"},
+            new String[]{"#ffd9e6", "#ffe7a8", "#a9f5d0", "#9fdcff", "#cdb4ff", "#ffd0ea"},
+            new String[]{"#ffc6d8", "#ffe9b0", "#b9f7d8", "#b1deff", "#dcc8ff"}, false);
+    private static final Finish GOLD = new Finish(20,
+            new String[]{"#fff0bd", "#c48f2b", "#ffe38f", "#a06f18", "#fff2c6", "#bd8826", "#ffdf86", "#a87820", "#fff0bd"},
+            new String[]{"#fff3c9", "#c8922d", "#ffefb8", "#9a6a16", "#ffe79c", "#c08a28"},
+            new String[]{"#fff6d8", "#efc557"}, true);
+    private static final Finish BLACK_STARS = new Finish(318,
+            new String[]{"#ff7aa8", "#8a5af0", "#0b0d1a", "#0b0d1a", "#0b0d1a", "#2b6fd0", "#7ff0e8", "#6a4bd0",
+                    "#0b0d1a", "#0b0d1a", "#0b0d1a", "#ffcf7a", "#ff7aa8"},
+            new String[]{"#ff9fc0", "#1a1c2c", "#8fe3ff", "#14162a", "#c6a5ff", "#1a1c2c", "#ffe08a"},
+            new String[]{"#ffd6e6", "#cfe9ff", "#dccbff", "#ffe9b0"}, false);
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(8))
@@ -84,13 +99,14 @@ public class AwardCardImageService {
     @Value("${unis.api-base-url:http://localhost:8080}")
     private String apiBaseUrl;
 
-    private Font serif, sans400, sans600, sans700, sans800;
+    private Font serif, italic, sans400, sans600, sans700, sans800;
     private BufferedImage wordmark;
 
     // ── Fonts and wordmark, loaded once ─────────────────────────────────────
     private synchronized void loadAssets() {
         if (serif != null) return;
         serif = font("InstrumentSerif-Regular.ttf", "Serif");
+        italic = font("InstrumentSerif-Italic.ttf", "Serif");
         sans400 = font("Inter-Regular.ttf", "SansSerif");
         sans600 = font("Inter-SemiBold.ttf", "SansSerif");
         sans700 = font("Inter-Bold.ttf", "SansSerif");
@@ -122,311 +138,284 @@ public class AwardCardImageService {
     public BufferedImage render(Map<String, Object> card) {
         loadAssets();
         boolean isSong = "song".equals(card.get("targetType"));
-        String tier = tierForInterval(str(card.get("interval")));
+        Finish finish = finishFor(str(card.get("interval")));
         BufferedImage picture = fetchPicture(str(isSong ? card.get("artworkUrl") : card.get("photoUrl")));
+        int[] accent = {ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue()};
+        int[][] tint = tint(picture, accent);
 
         BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         hints(g);
 
-        // Night sky that deepens into the theme colour, with a glow behind the picture.
-        int[] accent = {ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue()};
-        g.setPaint(new LinearGradientPaint(0, 0, 0, H, new float[]{0f, 1f},
-                new Color[]{rgb(BLACK, 1), rgb(toward(BLACK, accent, 0.5), 1)}));
+        // The picture's own colours, deepening into the night.
+        g.setPaint(new LinearGradientPaint(0, 0, 0, H, new float[]{0f, 0.9f}, new Color[]{rgb(tint[1], 1), rgb(NIGHT, 1)}));
         g.fillRect(0, 0, W, H);
-        float gy = H * 0.36f;
-        g.setPaint(new RadialGradientPaint(W / 2f, gy, W * 0.75f, new float[]{30f / (W * 0.75f), 1f},
-                new Color[]{rgb(toward(accent, WHITE, 0.2), 0.55), rgb(accent, 0)}));
-        g.fillRect(0, 0, W, H);
+        glow(g, W / 2.0, H * 0.45, W * 0.72, rgb(tint[0], 0.95));
 
-        // Equalizer bars along the foot, the Unis skyline.
-        g.setPaint(rgb(toward(accent, WHITE, 0.15), 0.26));
-        int bars = 36;
-        double barW = (double) W / bars;
-        for (int i = 0; i < bars; i++) {
-            double h = 40 + ((Math.sin(i * 1.7) + 1) / 2) * 120 + ((i * 37) % 50);
-            g.fill(new Rectangle2DD(i * barW + 3, H - h, barW - 6, h).shape());
+        // "Harlem picked Lenox Kane."
+        String place = card.get("jurisdiction") == null ? "The neighborhood" : str(card.get("jurisdiction"));
+        String headline = place + " picked " + (isSong ? "this song." : nz(card.get("username")) + ".");
+        int size = 104;
+        for (; size > 60; size -= 4) {
+            g.setFont(italic.deriveFont((float) size));
+            if (width(g, headline) <= W - 140) break;
         }
-
-        int top = 84;
-        int bottom = H - 70;
-        int pad = 96;
-        int inner = W - pad * 2;
-
-        // Wordmark, top centre.
-        int markW = 250;
-        double markH = wordmark != null ? markW * (double) wordmark.getHeight() / wordmark.getWidth() : 56;
-        if (wordmark != null) {
-            g.drawImage(wordmark, (W - markW) / 2, top, markW, (int) Math.round(markH), null);
-        } else {
-            g.setColor(Color.WHITE);
-            g.setFont(sans800.deriveFont(52f));
-            center(g, "UNIS", W / 2.0, top + 52);
+        g.setFont(italic.deriveFont((float) size));
+        if (width(g, headline) > W - 140) { // a very long name: it's on the card anyway
+            headline = place + " picked this artist.";
+            g.setFont(italic.deriveFont(92f));
         }
-
-        // Where to hear it, bottom centre.
         g.setColor(Color.WHITE);
-        g.setFont(sans700.deriveFont(34f));
-        center(g, host(), W / 2.0, bottom);
+        center(g, wrap(g, headline, W - 140, 1).get(0), W / 2.0, 152);
 
-        // ── The middle block, measured first so it can be centred ──
-        String kind = isSong ? "Song" : "Artist";
-        String unit = card.get("unit") == null ? "Day" : str(card.get("unit"));
-        String award = (kind + " of the " + unit).toUpperCase(Locale.US);
-        String name = isSong ? "“" + nz(card.get("songTitle")) + "”" : nz(card.get("username"));
-        String meta = String.join(" · ", nonBlank(card.get("jurisdiction"), card.get("genre"), card.get("periodLabel")));
-        String jur = card.get("jurisdiction") == null ? "the neighborhood" : str(card.get("jurisdiction"));
-        String decided = "Decided by " + jur + "’s votes, plays and likes";
+        double cardW = 660;
+        drawCard(g, card, isSong, finish, picture, tint, accent, (W - cardW) / 2, 212, cardW);
 
-        int pic = 400;
-        int size = 96;
-        List<String> nameLines = List.of();
-        for (; size >= 54; size -= 4) {
-            g.setFont(serif.deriveFont((float) size));
-            nameLines = wrap(g, name, inner, 99);
-            if (nameLines.size() <= 2) break;
-        }
-        size = Math.max(size, 54);
-        g.setFont(serif.deriveFont((float) size));
-        nameLines = wrap(g, name, inner, 2);
-        double lineH = size * 1.02;
-        final int nameSize = size;
-        final List<String> lines = nameLines;
-
-        List<Block> blocks = new ArrayList<>();
-        blocks.add(new Block(34, y -> {
-            g.setColor(rgb(toward(accent, WHITE, 0.62), 1));
-            Map<TextAttribute, Object> attrs = new HashMap<>();
-            attrs.put(TextAttribute.TRACKING, 6f / 30f);
-            g.setFont(sans800.deriveFont(30f).deriveFont(attrs));
-            center(g, award, W / 2.0, y + 30);
-        }));
-        blocks.add(new Block(pic + 30, y -> drawPicture(g, img, card, isSong, tier, picture, accent, pic, y)));
-        blocks.add(new Block(lines.size() * lineH, y -> {
-            g.setColor(Color.WHITE);
-            g.setFont(serif.deriveFont((float) nameSize));
-            for (int i = 0; i < lines.size(); i++) center(g, lines.get(i), W / 2.0, y + nameSize * 0.82 + i * lineH);
-        }));
-        if (isSong) {
-            blocks.add(new Block(48, y -> {
-                g.setColor(new Color(255, 255, 255, Math.round(0.88f * 255)));
-                g.setFont(sans600.deriveFont(40f));
-                center(g, wrap(g, "by " + nz(card.get("username")), inner, 1).get(0), W / 2.0, y + 40);
-            }));
-        }
-        blocks.add(new Block(76, y -> {
-            g.setColor(new Color(255, 255, 255, Math.round(0.74f * 255)));
-            g.setFont(sans600.deriveFont(30f));
-            List<String> m = wrap(g, meta, inner, 1);
-            center(g, m.isEmpty() ? "" : m.get(0), W / 2.0, y + 30);
-            g.setColor(new Color(255, 255, 255, Math.round(0.56f * 255)));
-            g.setFont(sans400.deriveFont(26f));
-            center(g, wrap(g, decided, inner, 1).get(0), W / 2.0, y + 68);
-        }));
-
-        // Fit: shrink the gaps (never the picture) if the block runs long.
-        double areaTop = top + markH + 40;
-        double areaBottom = bottom - 60;
-        double total = blocks.stream().mapToDouble(b -> b.h).sum();
-        double room = areaBottom - areaTop;
-        double gap = Math.max(12, Math.min(30, (room - total) / (blocks.size() - 1)));
-        double y = areaTop + Math.max(0, (room - total - gap * (blocks.size() - 1)) / 2);
-        for (Block b : blocks) {
-            b.draw.accept(y);
-            y += b.h + gap;
-        }
+        g.setColor(Color.WHITE);
+        g.setFont(sans700.deriveFont(38f));
+        center(g, host(), W / 2.0, H - 78);
         g.dispose();
         return img;
     }
 
-    // ── The picture, its foil, edge and badge ───────────────────────────────
-    private void drawPicture(Graphics2D g, BufferedImage canvas, Map<String, Object> card, boolean isSong,
-                             String tier, BufferedImage picture, int[] accent, int pic, double y) {
-        double x = (W - pic) / 2.0;
-        Shape shape = isSong
-                ? new RoundRectangle2D.Double(x, y, pic, pic, 68, 68)
-                : new Ellipse2D.Double(W / 2.0 - (pic / 2.0 - 4), y + 4, pic - 8, pic - 8);
+    // ── The card. e = 1% of its width, the unit the site's card is drawn in ──
+    private void drawCard(Graphics2D g, Map<String, Object> card, boolean isSong, Finish finish, BufferedImage picture,
+                          int[][] tint, int[] accent, double x, double y, double w) {
+        double e = w / 100, h = 142 * e, cx = x + w / 2;
+        Shape outer = new RoundRectangle2D.Double(x, y, w, h, 14 * e, 14 * e);
+        drawShadow(g, outer, 0, (int) (4 * e), (int) (7 * e), 0.6f);
+        g.setPaint(spread(x, y, x + w, y + h, finish.edge()));
+        g.fill(outer);
 
-        // Soft shadow under the picture (blur 50, 20 down, 50% black).
-        Shape shadowShape = isSong ? shape
-                : picture != null ? new Ellipse2D.Double(W / 2.0 - (pic / 2.0 + 10), y - 10, pic + 20, pic + 20)
-                : new Ellipse2D.Double(x, y, pic, pic);
-        drawShadow(g, shadowShape, 0, 20, 25, 0.5f);
+        Shape inner = new RoundRectangle2D.Double(x + 1.05 * e, y + 1.05 * e, w - 2.1 * e, h - 2.1 * e, 12 * e, 12 * e);
+        Shape oldClip = g.getClip();
+        g.setPaint(new LinearGradientPaint((float) x, (float) y, (float) x, (float) (y + h), new float[]{0f, 0.82f},
+                new Color[]{rgb(tint[1], 1), rgb(NIGHT, 1)}));
+        g.fill(inner);
+        g.clip(inner);
+        glow(g, cx, y + 54 * e, 66 * e, rgb(tint[0], 1));
 
-        if (picture != null) {
-            if (!isSong) {
-                g.setColor(rgb(accent, 1));
-                g.fill(new Ellipse2D.Double(W / 2.0 - (pic / 2.0 + 10), y - 10, pic + 20, pic + 20));
-            }
-            Shape old = g.getClip();
-            g.clip(shape);
-            drawCover(g, picture, x, y, pic, pic);
-            g.setClip(old);
+        // Grooves pressed into the card, around the record.
+        g.setStroke(new BasicStroke((float) (0.8 * e)));
+        for (double r = 38; r < 90; r += 2.2) {
+            double fade = r < 46 ? 0.075 : 0.075 * Math.max(0, 1 - (r - 46) / 34);
+            g.setColor(new Color(255, 255, 255, (int) Math.round(fade * 255)));
+            g.draw(circle(cx, y + 55 * e, r * e));
+        }
+        g.setPaint(new LinearGradientPaint((float) x, (float) (y + 6 * e), (float) x, (float) (y + 22 * e), new float[]{0f, 1f},
+                new Color[]{rgb(NIGHT, 1), rgb(NIGHT, 0)}));
+        g.fill(new java.awt.geom.Rectangle2D.Double(x, y, w, 22 * e));
+
+        // The logo.
+        double markW = 32 * e;
+        if (wordmark != null) {
+            double markH = markW * wordmark.getHeight() / wordmark.getWidth();
+            g.drawImage(wordmark, (int) Math.round(cx - markW / 2), (int) Math.round(y + 8.6 * e - markH / 2),
+                    (int) Math.round(markW), (int) Math.round(markH), null);
         } else {
-            Shape tile = isSong ? shape : new Ellipse2D.Double(x, y, pic, pic);
-            g.setColor(rgb(accent, 1));
-            g.fill(tile);
-            String source = isSong ? nz(card.get("songTitle")) : nz(card.get("username"));
-            String letter = source.trim().isEmpty() ? "?" : source.trim().substring(0, 1).toUpperCase(Locale.US);
             g.setColor(Color.WHITE);
-            g.setFont(serif.deriveFont((float) Math.round(pic * 0.56)));
-            center(g, letter, W / 2.0, y + pic / 2.0 + pic * 0.19);
+            g.setFont(sans800.deriveFont((float) (8 * e)));
+            center(g, "UNIS", cx, y + 11.5 * e);
         }
 
-        drawShine(g, canvas, tier, shape, x, y, pic);
-        drawEdge(g, tier, shape, x, y, pic);
-        Object edition = card.get("edition");
-        drawBadge(g, tier, edition == null ? 0 : ((Number) edition).longValue(), W / 2.0, y + pic);
-    }
-
-    /** Shine over the picture, blended like the browser's overlay / color-dodge. */
-    private void drawShine(Graphics2D g, BufferedImage canvas, String tier, Shape shape, double x, double y, int size) {
-        Rectangle box = shape.getBounds();
-        BufferedImage layer = new BufferedImage(box.width, box.height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D lg = layer.createGraphics();
-        hints(lg);
-        lg.translate(-box.x, -box.y);
-        String mode;
-        float alpha;
-        if ("chrome".equals(tier) || "gold".equals(tier)) {
-            mode = "overlay";
-            alpha = "gold".equals(tier) ? 0.95f : 0.9f;
-            lg.setPaint("gold".equals(tier)
-                    ? sweep(x, y, size, size * 1.6, new float[]{0f, .26f, .42f, .5f, .56f, .72f, 1f},
-                        new Color[]{clear("#fff1c2"), clear("#fff1c2"), hex("#fff1c2"), hex("#d6a23a"), hex("#fff6d6"), clear("#fff6d6"), clear("#fff6d6")})
-                    : sweep(x, y, size, size * 1.6, new float[]{0f, .32f, .46f, .52f, .66f, 1f},
-                        new Color[]{clear("#ffffff"), clear("#ffffff"), new Color(255, 255, 255, 204), new Color(190, 205, 230, 140), clear("#becde6"), clear("#becde6")}));
-            lg.fill(new Rectangle((int) x, (int) y, size, size));
+        // The record, then the photo as its label or the cover in front of it.
+        double discY = y + (isSong ? 51 : 56) * e;
+        double discR = (isSong ? 36.5 : 39) * e;
+        drawShadow(g, circle(cx, discY, discR), 0, (int) (3 * e), (int) (3.5 * e), 0.55f);
+        drawDisc(g, finish, cx, discY, discR);
+        String letterSource = isSong ? nz(card.get("songTitle")) : nz(card.get("username"));
+        String letter = letterSource.trim().isEmpty() ? "?" : letterSource.trim().substring(0, 1).toUpperCase(Locale.US);
+        double side = (isSong ? 62 : 47) * e;
+        double px = cx - side / 2;
+        double py = isSong ? y + 34 * e : discY - side / 2;
+        Shape shape = isSong ? new RoundRectangle2D.Double(px, py, side, side, 5.2 * e, 5.2 * e) : circle(cx, discY, side / 2);
+        if (isSong) {
+            drawShadow(g, shape, 0, (int) (2 * e), (int) (3 * e), 0.65f);
         } else {
-            mode = "dodge";
-            alpha = "cosmos".equals(tier) ? 0.42f : 0.38f;
-            int n = 3 * RAINBOW.length;
-            float[] at = new float[n + 1];
-            Color[] cs = new Color[n + 1];
-            for (int i = 0; i <= n; i++) {
-                at[i] = (float) i / n;
-                cs[i] = hex(RAINBOW[i % RAINBOW.length]);
-            }
-            lg.setPaint(sweep(x, y, size, size * 1.5, at, cs));
-            lg.fill(new Rectangle((int) x, (int) y, size, size));
+            g.setColor(new Color(255, 255, 255, 102));
+            g.fill(circle(cx, discY, side / 2 + 1.9 * e));
+            g.setColor(hex("#0a0b12"));
+            g.fill(circle(cx, discY, side / 2 + 1.4 * e));
         }
-        lg.dispose();
-        blend(canvas, layer, shape, box, mode, alpha);
-
-        if ("cosmos".equals(tier)) {
-            // Stars, the same every time (a fixed scatter, not random).
-            Shape old = g.getClip();
+        if (picture != null) {
+            Shape was = g.getClip();
             g.clip(shape);
-            for (int i = 0; i < 90; i++) {
-                double sx = x + ((i * 97.3) % 100) / 100 * size;
-                double sy = y + ((i * 61.7 + (i % 7) * 13) % 100) / 100 * size;
-                double r = 1.4 + (i % 5) * 0.55;
-                g.setColor(new Color(255, 255, 255, Math.round((0.45f + (i % 4) * 0.14f) * 255)));
-                g.fill(new Ellipse2D.Double(sx - r, sy - r, r * 2, r * 2));
-            }
-            g.setClip(old);
+            drawCover(g, picture, px, py, side, side);
+            g.setClip(was);
+        } else {
+            g.setColor(rgb(accent, 1));
+            g.fill(shape);
+            g.setColor(Color.WHITE);
+            g.setFont(serif.deriveFont((float) (side * 0.56)));
+            center(g, letter, cx, py + side / 2 + side * 0.19);
+        }
+        if (isSong) {
+            g.setColor(new Color(255, 255, 255, 56));
+            g.setStroke(new BasicStroke((float) (0.3 * e)));
+            g.draw(shape);
         }
 
-        // Soft glare opposite the light.
-        BufferedImage glare = new BufferedImage(box.width, box.height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D gg = glare.createGraphics();
-        hints(gg);
-        gg.translate(-box.x, -box.y);
-        float gx = (float) (x + size * 0.7);
-        float gyy = (float) (y + size * 0.65);
-        gg.setPaint(new RadialGradientPaint(gx, gyy, size * 0.9f, new float[]{0f, 0.2f, 0.46f, 1f},
-                new Color[]{new Color(255, 255, 255, 140), new Color(255, 255, 255, 31), clear("#ffffff"), clear("#ffffff")}));
-        gg.fill(new Rectangle((int) x, (int) y, size, size));
-        gg.dispose();
-        blend(canvas, glare, shape, box, "overlay", 0.7f);
+        // A soft sheen across the card.
+        g.setPaint(new LinearGradientPaint((float) x, (float) (y + 20 * e), (float) (x + w), (float) (y + 66 * e),
+                new float[]{0.3f, 0.46f, 0.6f},
+                new Color[]{clear("#ffffff"), new Color(255, 255, 255, 26), clear("#ffffff")}));
+        g.fill(new java.awt.geom.Rectangle2D.Double(x, y, w, h));
+
+        // The words.
+        double room = w - 10 * e;
+        String unit = card.get("unit") == null ? "Day" : str(card.get("unit"));
+        String award = (isSong ? "Song" : "Artist") + " of the " + unit;
+        double awardSize = 11.6 * e;
+        g.setFont(italic.deriveFont((float) awardSize));
+        double awardW = width(g, award);
+        if (awardW > room) {
+            awardSize *= room / awardW;
+            g.setFont(italic.deriveFont((float) awardSize));
+            awardW = width(g, award);
+        }
+        double base = y + 113.5 * e;
+        g.setPaint(finish.metal()
+                ? spread(cx, base - awardSize * 0.75, cx, base + awardSize * 0.2, finish.ink())
+                : spread(cx - awardW / 2, base, cx + awardW / 2, base, finish.ink()));
+        center(g, award, cx, base);
+
+        g.setColor(Color.WHITE);
+        String name = isSong ? nz(card.get("songTitle")) : nz(card.get("username"));
+        double nameSize = 7.2;
+        g.setFont(sans800.deriveFont((float) (nameSize * e)));
+        while (nameSize > 4.8 && width(g, name) > room) {
+            nameSize -= 0.3;
+            g.setFont(sans800.deriveFont((float) (nameSize * e)));
+        }
+        center(g, wrap(g, name, room, 1).get(0), cx, y + 123.5 * e);
+
+        g.setColor(new Color(255, 255, 255, 214));
+        g.setFont(sans400.deriveFont((float) (4.6 * e)));
+        String where = String.join(" ", nonBlank(card.get("jurisdiction"), card.get("genre")));
+        String line = String.join(", ", nonBlank(isSong ? card.get("username") : null, where,
+                period(str(card.get("interval")), str(card.get("awardDate")))));
+        center(g, wrap(g, line, room, 1).get(0), cx, y + 131 * e);
+        g.setClip(oldClip);
     }
 
-    /** The foil edge around the picture's shape. */
-    private void drawEdge(Graphics2D g, String tier, Shape shape, double x, double y, int size) {
-        String[] colors = FOIL_EDGE.getOrDefault(tier, FOIL_EDGE.get("chrome"));
+    /** The record: colour runs around it, grooves run along it, two streaks of light cross it. */
+    private static void drawDisc(Graphics2D g, Finish finish, double cx, double cy, double radius) {
+        int n = (int) Math.ceil(radius * 2) + 2;
+        BufferedImage disc = new BufferedImage(n, n, BufferedImage.TYPE_INT_ARGB);
+        int[][] stops = new int[finish.disc().length][];
+        for (int i = 0; i < stops.length; i++) {
+            Color c = hex(finish.disc()[i]);
+            stops[i] = new int[]{c.getRed(), c.getGreen(), c.getBlue()};
+        }
+        double mid = n / 2.0, groove = radius / 39 * 1.3;
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                double dx = i + 0.5 - mid, dy = j + 0.5 - mid, r = Math.hypot(dx, dy);
+                double cover = Math.min(1, Math.max(0, radius - r + 0.5));
+                if (cover <= 0) continue;
+                double turn = Math.toDegrees(Math.atan2(dx, -dy)); // from the top, clockwise
+                double at = (((turn - finish.turn()) % 360 + 360) % 360) / 360 * (stops.length - 1);
+                int k = Math.min(stops.length - 2, (int) at);
+                double t = at - k;
+                double off = ((turn - 300) % 180 + 180) % 180; // two streaks, half a turn apart
+                double streak = Math.max(0, 1 - Math.min(off, 180 - off) / 27) * 0.6;
+                double ridge = 1 - 0.2 * (1 - Math.abs((r % groove) / groove * 2 - 1));
+                double rim = 1 - 0.28 * Math.max(0, (r / radius - 0.85) / 0.15);
+                int argb = (int) Math.round(cover * 255) << 24;
+                for (int ch = 0; ch < 3; ch++) {
+                    double v = stops[k][ch] + (stops[k + 1][ch] - stops[k][ch]) * t;
+                    v = 255 - (255 - v * ridge * rim) * (1 - streak);
+                    argb |= (int) Math.round(Math.max(0, Math.min(255, v))) << (16 - ch * 8);
+                }
+                disc.setRGB(i, j, argb);
+            }
+        }
+        if (finish == BLACK_STARS) {
+            Graphics2D dg = disc.createGraphics();
+            hints(dg);
+            dg.setColor(Color.WHITE);
+            for (int i = 0; i < 26; i++) { // the same stars every time
+                double a = Math.toRadians(i * 137.5), r = radius * (0.64 + ((i * 61) % 30) / 100.0);
+                dg.fill(circle(mid + Math.cos(a) * r, mid + Math.sin(a) * r, radius * (0.006 + (i % 4) * 0.0025)));
+            }
+            dg.dispose();
+        }
+        g.drawImage(disc, (int) Math.round(cx - mid), (int) Math.round(cy - mid), null);
+        g.setStroke(new BasicStroke((float) (radius * 0.013)));
+        g.setColor(new Color(255, 255, 255, 90));
+        g.draw(circle(cx, cy, radius));
+    }
+
+    /** Two colours from the picture: a warm mid tone and a dark one. The theme's when there is none. */
+    private static int[][] tint(BufferedImage img, int[] accent) {
+        float[] vivid = Color.RGBtoHSB(accent[0], accent[1], accent[2], null);
+        if (img != null) {
+            double best = -1;
+            for (int j = 0; j < 24; j++) {
+                for (int i = 0; i < 24; i++) {
+                    int p = img.getRGB(i * img.getWidth() / 24, j * img.getHeight() / 24);
+                    int r = (p >> 16) & 255, gr = (p >> 8) & 255, b = p & 255;
+                    double max = Math.max(r, Math.max(gr, b)) / 255.0, min = Math.min(r, Math.min(gr, b)) / 255.0;
+                    double l = (max + min) / 2;
+                    double s = max == min ? 0 : (max - min) / (l > 0.5 ? 2 - max - min : max + min);
+                    double score = s * (1 - Math.abs(l - 0.5) * 1.6);
+                    if (score > best) {
+                        best = score;
+                        vivid = Color.RGBtoHSB(r, gr, b, null);
+                    }
+                }
+            }
+        }
+        float s = Math.max(0.25f, Math.min(0.78f, vivid[1]));
+        int warm = Color.HSBtoRGB(vivid[0], s, 0.46f), dark = Color.HSBtoRGB(vivid[0], s, 0.22f);
+        return new int[][]{{(warm >> 16) & 255, (warm >> 8) & 255, warm & 255}, {(dark >> 16) & 255, (dark >> 8) & 255, dark & 255}};
+    }
+
+    /** "Dec 9, 2026", "Dec 7 to 13, 2026", "December 2026", "Oct to Dec 2026", "2026". */
+    static String period(String interval, String awardDate) {
+        if (awardDate == null || awardDate.isBlank()) return null;
+        LocalDate[] p = RaceClockService.periodContaining(interval, LocalDate.parse(awardDate));
+        DateTimeFormatter md = DateTimeFormatter.ofPattern("MMM d", Locale.US);
+        DateTimeFormatter mon = DateTimeFormatter.ofPattern("MMM", Locale.US);
+        int year = p[1].getYear();
+        return switch (interval == null ? "" : interval) {
+            case "Weekly" -> md.format(p[0]) + " to "
+                    + (p[0].getMonth() == p[1].getMonth() ? String.valueOf(p[1].getDayOfMonth()) : md.format(p[1])) + ", " + year;
+            case "Monthly" -> DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US).format(p[0]);
+            case "Quarterly", "Midterm" -> mon.format(p[0]) + " to " + mon.format(p[1]) + " " + year;
+            case "Annual" -> String.valueOf(year);
+            default -> md.format(p[1]) + ", " + year;
+        };
+    }
+
+    private static Finish finishFor(String interval) {
+        return switch (interval == null ? "" : interval.toLowerCase(Locale.ROOT)) {
+            case "weekly" -> RAINBOW;
+            case "monthly", "quarterly", "midterm" -> GOLD;
+            case "annual" -> BLACK_STARS;
+            default -> SILVER;
+        };
+    }
+
+    private static Ellipse2D circle(double cx, double cy, double r) {
+        return new Ellipse2D.Double(cx - r, cy - r, r * 2, r * 2);
+    }
+
+    /** Evenly spaced colours along a line. */
+    private static LinearGradientPaint spread(double x0, double y0, double x1, double y1, String[] colors) {
         float[] at = new float[colors.length];
         Color[] cs = new Color[colors.length];
         for (int i = 0; i < colors.length; i++) {
             at[i] = (float) i / (colors.length - 1);
             cs[i] = hex(colors[i]);
         }
-        Stroke old = g.getStroke();
-        g.setStroke(new BasicStroke(7f));
-        g.setPaint(sweep(x, y, size, size * 1.4, at, cs));
-        g.draw(shape);
-        g.setStroke(old);
+        return new LinearGradientPaint((float) x0, (float) y0, (float) x1, (float) y1, at, cs);
     }
 
-    /** The badge under the picture: ◆ Prism · № 048 */
-    private void drawBadge(Graphics2D g, String tier, long edition, double cx, double cy) {
-        String[] info = FOIL_INFO.getOrDefault(tier, FOIL_INFO.get("chrome"));
-        String text = edition > 0 ? info[0] + "  ·  № " + String.format(Locale.US, "%03d", edition) : info[0];
-        g.setFont(sans700.deriveFont(30f));
-        double gem = 22, padX = 26;
-        double w = g.getFontMetrics().stringWidth(text) + gem + 12 + padX * 2;
-        double h = 58;
-        Shape pill = new RoundRectangle2D.Double(cx - w / 2, cy - h / 2, w, h, h, h);
-        g.setColor(new Color(7, 9, 15, Math.round(0.86f * 255)));
-        g.fill(pill);
-        g.setStroke(new BasicStroke(2f));
-        g.setColor(new Color(255, 255, 255, Math.round(0.22f * 255)));
-        g.draw(pill);
-
-        double gx = cx - w / 2 + padX;
-        Color ink = hex(info[1]);
-        GeneralPath p = new GeneralPath();
-        p.moveTo(gx + gem * 0.25, cy - gem * 0.4);
-        p.lineTo(gx + gem * 0.75, cy - gem * 0.4);
-        p.lineTo(gx + gem, cy - gem * 0.1);
-        p.lineTo(gx + gem / 2, cy + gem * 0.48);
-        p.lineTo(gx, cy - gem * 0.1);
-        p.closePath();
-        p.moveTo(gx, cy - gem * 0.1);
-        p.lineTo(gx + gem, cy - gem * 0.1);
-        g.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
-        g.setColor(ink);
-        g.draw(p);
-        FontMetrics fm = g.getFontMetrics();
-        // textBaseline 'middle' in the browser: centre the cap height on cy.
-        float base = (float) (cy + 1 + (fm.getAscent() - fm.getDescent()) / 2.0);
-        g.drawString(text, (float) (gx + gem + 12), base);
-    }
-
-    // ── Pixel blending, for the browser's overlay and color-dodge ───────────
-    private static void blend(BufferedImage canvas, BufferedImage layer, Shape shape, Rectangle box, String mode, float alpha) {
-        // The shape as an anti-aliased mask, so the blend stops cleanly at its edge.
-        BufferedImage mask = new BufferedImage(box.width, box.height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D mg = mask.createGraphics();
-        mg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        mg.translate(-box.x, -box.y);
-        mg.setColor(Color.WHITE);
-        mg.fill(shape);
-        mg.dispose();
-        for (int j = 0; j < box.height; j++) {
-            int cy = box.y + j;
-            if (cy < 0 || cy >= canvas.getHeight()) continue;
-            for (int i = 0; i < box.width; i++) {
-                int cx = box.x + i;
-                if (cx < 0 || cx >= canvas.getWidth()) continue;
-                float m = ((mask.getRGB(i, j) >>> 24) & 255) / 255f;
-                if (m <= 0) continue;
-                int l = layer.getRGB(i, j);
-                float la = ((l >>> 24) & 255) / 255f * alpha * m;
-                if (la <= 0) continue;
-                int b = canvas.getRGB(cx, cy);
-                int out = 0xff000000;
-                for (int shift = 16; shift >= 0; shift -= 8) {
-                    float cb = ((b >> shift) & 255) / 255f;
-                    float cs = ((l >> shift) & 255) / 255f;
-                    float r = "dodge".equals(mode)
-                            ? (cb == 0 ? 0 : cs >= 1 ? 1 : Math.min(1, cb / (1 - cs)))
-                            : (cb <= 0.5f ? 2 * cb * cs : 1 - 2 * (1 - cb) * (1 - cs));
-                    float c = cb + (r - cb) * la;
-                    out |= (Math.round(Math.max(0, Math.min(1, c)) * 255) & 255) << shift;
-                }
-                canvas.setRGB(cx, cy, out);
-            }
-        }
+    private static void glow(Graphics2D g, double cx, double cy, double r, Color c) {
+        g.setPaint(new RadialGradientPaint((float) cx, (float) cy, (float) r, new float[]{0f, 1f},
+                new Color[]{c, new Color(c.getRed(), c.getGreen(), c.getBlue(), 0)}));
+        g.fill(circle(cx, cy, r));
     }
 
     /** A soft drop shadow: the shape in black, blurred, offset. */
@@ -479,17 +468,6 @@ public class AwardCardImageService {
 
     private static int clamp(int v, int n) {
         return v < 0 ? 0 : v >= n ? n - 1 : v;
-    }
-
-    /** A gradient across the picture at the CSS card's 115°, its band at (0.32, 0.3). */
-    private static LinearGradientPaint sweep(double x, double y, int size, double length, float[] at, Color[] colors) {
-        double[] dir = {Math.sin(Math.toRadians(115)), -Math.cos(Math.toRadians(115))};
-        double cx = x + size * 0.32;
-        double cy = y + size * 0.3;
-        double x0 = cx - dir[0] * length * 0.49;
-        double y0 = cy - dir[1] * length * 0.49;
-        return new LinearGradientPaint((float) x0, (float) y0,
-                (float) (x0 + dir[0] * length), (float) (y0 + dir[1] * length), at, colors);
     }
 
     // ── Pictures from the media bucket ──────────────────────────────────────
@@ -559,12 +537,6 @@ public class AwardCardImageService {
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────
-    private record Block(double h, java.util.function.DoubleConsumer draw) { }
-
-    private record Rectangle2DD(double x, double y, double w, double h) {
-        Shape shape() { return new java.awt.geom.Rectangle2D.Double(x, y, w, h); }
-    }
-
     private static void hints(Graphics2D g) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -613,15 +585,6 @@ public class AwardCardImageService {
         return g.getFont().getStringBounds(s, g.getFontRenderContext()).getWidth();
     }
 
-    static String tierForInterval(String interval) {
-        return switch (interval == null ? "" : interval.toLowerCase(Locale.US)) {
-            case "weekly" -> "prism";
-            case "monthly", "quarterly", "midterm" -> "gold";
-            case "annual" -> "cosmos";
-            default -> "chrome";
-        };
-    }
-
     private String host() {
         try {
             String h = URI.create(frontendUrl).getHost();
@@ -635,12 +598,6 @@ public class AwardCardImageService {
         List<String> out = new ArrayList<>();
         for (Object v : vals) if (v != null && !String.valueOf(v).isBlank()) out.add(String.valueOf(v));
         return out;
-    }
-
-    private static int[] toward(int[] rgb, int[] target, double k) {
-        return new int[]{(int) Math.round(rgb[0] + (target[0] - rgb[0]) * k),
-                (int) Math.round(rgb[1] + (target[1] - rgb[1]) * k),
-                (int) Math.round(rgb[2] + (target[2] - rgb[2]) * k)};
     }
 
     private static Color rgb(int[] c, double a) {
