@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -527,21 +528,50 @@ public Map<String, Object> getArtistFanbase(
         return result;
     }
 
-    public Map<String, Object> getArtistSalesTotal(UUID artistId) { // ★ artist-level sales aggregate (all songs)
-    Map<String, Object> summary = jdbc.queryForMap(
-        "SELECT COUNT(*) AS copies, " +
-        "       COALESCE(SUM(amount), 0) AS gross_cents, " +
-        "       COALESCE(SUM(amount - platform_fee), 0) AS net_cents " +
-        "FROM purchases " +
-        "WHERE artist_id = ? AND status = 'completed'",
-        artistId);
+    /**
+     * What fans have paid the artist directly, all songs together. This money
+     * goes straight to the artist's Stripe account, so it's never part of the
+     * Unis balance. For the dashboard's Earnings tab.
+     *
+     * copies / grossCents / netCents   song sales, all time
+     * tips / tipsNetCents              direct support payments, all time
+     * month / monthNetCents            both together in one month (New York
+     *                                  time), when a month is asked for
+     */
+    public Map<String, Object> getArtistSalesTotal(UUID artistId, YearMonth month) {
+        Map<String, Object> sales = directIncome("purchases", artistId, null);
+        Map<String, Object> tips = directIncome("support_payments", artistId, null);
 
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("copies", ((Number) summary.getOrDefault("copies", 0L)).longValue());
-    result.put("grossCents", ((Number) summary.getOrDefault("gross_cents", 0L)).longValue());
-    result.put("netCents", ((Number) summary.getOrDefault("net_cents", 0L)).longValue());
-    return result;
-}
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("copies", sales.get("count"));
+        result.put("grossCents", sales.get("gross"));
+        result.put("netCents", sales.get("net"));
+        result.put("tips", tips.get("count"));
+        result.put("tipsNetCents", tips.get("net"));
+        if (month != null) {
+            LocalDateTime[] range = CommunityShareService.serverRange(month);
+            long net = (Long) directIncome("purchases", artistId, range).get("net")
+                    + (Long) directIncome("support_payments", artistId, range).get("net");
+            result.put("month", month.toString());
+            result.put("monthNetCents", net);
+        }
+        return result;
+    }
+
+    /** One of the two tables above (never user input). range null = all time. */
+    private Map<String, Object> directIncome(String table, UUID artistId, LocalDateTime[] range) {
+        String sql = "SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS gross, "
+                + "COALESCE(SUM(amount - platform_fee), 0) AS net FROM " + table
+                + " WHERE artist_id = ? AND status = 'completed'";
+        Map<String, Object> row = range == null
+                ? jdbc.queryForMap(sql, artistId)
+                : jdbc.queryForMap(sql + " AND created_at >= ? AND created_at < ?", artistId, range[0], range[1]);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", ((Number) row.get("n")).longValue());
+        out.put("gross", ((Number) row.get("gross")).longValue());
+        out.put("net", ((Number) row.get("net")).longValue());
+        return out;
+    }
 
     private Map<String, Object> stage(String key, String label, long value, Long prevValue) {
         Map<String, Object> m = new LinkedHashMap<>();

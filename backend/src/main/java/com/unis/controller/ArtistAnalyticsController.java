@@ -6,6 +6,8 @@ import com.unis.util.SecurityUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.UUID;
 
@@ -113,13 +115,23 @@ public class ArtistAnalyticsController {
         return ResponseEntity.ok(result);
     }
 
-    @GetMapping("/artist/{artistId}/sales-total") // ★ artist-level sales total for RevenueSection
-    public ResponseEntity<Map<String, Object>> getArtistSalesTotal(@PathVariable UUID artistId) {
+    @GetMapping("/artist/{artistId}/sales-total") // song sales + tips, for the dashboard's Earnings tab
+    public ResponseEntity<Map<String, Object>> getArtistSalesTotal(
+            @PathVariable UUID artistId,
+            @RequestParam(name = "month", required = false) String month) { // "2026-11"
         UUID requesterId = SecurityUtils.getAuthenticatedUserId();
         if (!requesterId.equals(artistId)) {
             return ResponseEntity.status(403).build();
         }
-        Map<String, Object> result = artistFanbaseService.getArtistSalesTotal(artistId);
+        YearMonth ym = null;
+        if (month != null && !month.isBlank()) {
+            try {
+                ym = YearMonth.parse(month.trim());
+            } catch (DateTimeParseException e) {
+                return ResponseEntity.badRequest().body(Map.of("error", "month should look like 2026-11"));
+            }
+        }
+        Map<String, Object> result = artistFanbaseService.getArtistSalesTotal(artistId, ym);
         return ResponseEntity.ok(result);
     }
 
