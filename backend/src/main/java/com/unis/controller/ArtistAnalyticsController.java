@@ -141,6 +141,27 @@ public class ArtistAnalyticsController {
     }
 
     /**
+     * ★ Fans tab map: the areas inside one place, each counted with everything
+     * inside it. No parentId = the level around the artist's strongest area.
+     */
+    @GetMapping("/artist/{artistId}/demographics/places")
+    public ResponseEntity<Map<String, Object>> getPlaces(
+            @PathVariable UUID artistId,
+            @RequestParam(name = "parentId", required = false) UUID parentId,
+            @RequestParam(name = "metric", required = false, defaultValue = "plays") String metric) {
+
+        UUID requesterId = SecurityUtils.getAuthenticatedUserId();
+        if (!requesterId.equals(artistId)) {
+            return ResponseEntity.status(403).build();
+        }
+        Map<String, Object> result = artistFanbaseService.getPlaces(artistId, parentId, metric);
+        if (result == null) {
+            return ResponseEntity.status(404).build();
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    /**
      * ★ item 6: territory drill-down — subtree-rolled stats for one
      * jurisdiction + its children. No jurisdictionId = root.
      */

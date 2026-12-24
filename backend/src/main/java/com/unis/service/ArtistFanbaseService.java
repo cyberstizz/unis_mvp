@@ -357,6 +357,7 @@ public Map<String, Object> getArtistFanbase(
 
         Map<String, Object> top = topSupporter(artistId);
 
+        // Newest first. Enough to fill the Fans tab's crowd and its full list.
         List<Map<String, Object>> recentSupporters = jdbc.queryForList(
             "SELECT sup.listener_id AS \"userId\", u.username, u.photo_url AS \"photoUrl\", " +
             "       sup.created_at AS \"since\" " +
@@ -364,7 +365,7 @@ public Map<String, Object> getArtistFanbase(
             "JOIN users u ON u.user_id = sup.listener_id " +
             "WHERE sup.artist_id = ? AND u.deleted_at IS NULL " +
             "ORDER BY sup.created_at DESC " +
-            "LIMIT 12",
+            "LIMIT 200",
             artistId);
 
         List<Map<String, Object>> supporterGrowth = jdbc.queryForList(
@@ -946,6 +947,86 @@ public Map<String, Object> getArtistFanbase(
         result.put("metric", m);
         result.put("slices", slices);
         return result;
+    }
+
+    // =======================================================================
+    // ★ Fans tab map: one level of the map. Every area directly inside `parentId`,
+    // each counted together with everything inside it (Harlem includes Uptown
+    // and Downtown Harlem), so a tall block never hides in its smaller parts.
+    //
+    // No parentId: opens where the artist is strongest, on the level that shows
+    // their top area among its neighbors. `total` is every located play (or
+    // person), so the caller can show how much happens outside this level.
+    // Shapes are not sent; the page gets them from /v1/jurisdictions, cached.
+    // =======================================================================
+    public Map<String, Object> getPlaces(UUID artistId, UUID parentId, String metric) {
+        String m = (metric == null || !VALID_METRICS.contains(metric)) ? "plays" : metric;
+        String events = placeEvents(m);
+        String counted = "listeners".equals(m) ? "COUNT(DISTINCT e.who)" : "COUNT(e.place)";
+
+        UUID level = parentId;
+        if (level == null) {
+            List<Map<String, Object>> top = jdbc.queryForList(
+                "SELECT j.jurisdiction_id AS id, j.parent_jurisdiction_id AS parent, " + counted + " AS n " +
+                "FROM (" + events + ") e JOIN jurisdictions j ON j.jurisdiction_id = e.place " +
+                "GROUP BY j.jurisdiction_id, j.parent_jurisdiction_id ORDER BY n DESC, j.jurisdiction_id LIMIT 1",
+                artistId);
+            if (!top.isEmpty()) {
+                level = (UUID) (top.get(0).get("parent") != null ? top.get(0).get("parent") : top.get(0).get("id"));
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("metric", m);
+        result.put("total", count("SELECT " + counted + " FROM (" + events + ") e", artistId));
+        result.put("level", null);
+        result.put("places", new ArrayList<>());
+        if (level == null) return result;   // nothing located yet
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT j.jurisdiction_id AS id, j.name, p.jurisdiction_id AS \"parentId\", p.name AS \"parentName\" " +
+            "FROM jurisdictions j LEFT JOIN jurisdictions p ON p.jurisdiction_id = j.parent_jurisdiction_id " +
+            "WHERE j.jurisdiction_id = ?", level);
+        if (rows.isEmpty()) return null;
+        result.put("level", rows.get(0));
+
+        result.put("places", jdbc.queryForList(
+            "WITH RECURSIVE tree AS (" +
+            "  SELECT jurisdiction_id AS area, jurisdiction_id AS id FROM jurisdictions WHERE parent_jurisdiction_id = ? " +
+            "  UNION ALL " +
+            "  SELECT t.area, c.jurisdiction_id FROM jurisdictions c JOIN tree t ON c.parent_jurisdiction_id = t.id), " +
+            "counts AS (" +
+            "  SELECT t.area, " + counted + " AS n FROM (" + events + ") e JOIN tree t ON t.id = e.place GROUP BY t.area) " +
+            "SELECT j.jurisdiction_id AS id, j.name, COALESCE(c.n, 0) AS count, " +
+            "  EXISTS(SELECT 1 FROM jurisdictions k WHERE k.parent_jurisdiction_id = j.jurisdiction_id) AS \"hasChildren\" " +
+            "FROM jurisdictions j LEFT JOIN counts c ON c.area = j.jurisdiction_id " +
+            "WHERE j.parent_jurisdiction_id = ? ORDER BY count DESC, j.name",
+            level, artistId, level));
+        return result;
+    }
+
+    // One row per event with where it happened. One parameter: the artist.
+    // Plays and listeners use where the play was; the rest use home areas.
+    private static String placeEvents(String metric) {
+        switch (metric) {
+            case "likes":
+                return "SELECT u.jurisdiction_id AS place, l.user_id AS who FROM likes l " +
+                       "JOIN songs s ON s.song_id = l.media_id JOIN users u ON u.user_id = l.user_id " +
+                       "WHERE s.artist_id = ? AND u.jurisdiction_id IS NOT NULL";
+            case "followers":
+                return "SELECT u.jurisdiction_id AS place, f.follower_id AS who FROM follows f " +
+                       "JOIN users u ON u.user_id = f.follower_id " +
+                       "WHERE f.followed_id = ? AND u.jurisdiction_id IS NOT NULL";
+            case "supporters":
+                return "SELECT u.jurisdiction_id AS place, sup.listener_id AS who FROM supporters sup " +
+                       "JOIN users u ON u.user_id = sup.listener_id " +
+                       "WHERE sup.artist_id = ? AND u.jurisdiction_id IS NOT NULL";
+            default:
+                return "SELECT sp.listener_jurisdiction_id AS place, sp.user_id AS who FROM song_plays sp " +
+                       "JOIN songs s ON s.song_id = sp.song_id " +
+                       "WHERE s.artist_id = ? AND sp.listener_jurisdiction_id IS NOT NULL" +
+                       ("listeners".equals(metric) ? " AND sp.user_id IS NOT NULL" : "");
+        }
     }
 
     public Map<String, Object> getTerritory(UUID artistId, UUID jurisdictionId, String period) {
