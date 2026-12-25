@@ -18,6 +18,7 @@ import com.unis.repository.JurisdictionRepository;
 import com.unis.repository.VotingIntervalRepository;
 import com.unis.service.AwardService;
 import com.unis.service.RaceClockService;
+import com.unis.service.VoteRecordService;
 import com.unis.service.VoteService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -62,6 +63,9 @@ public class VoteController {
 
     @Autowired
     private RaceClockService raceClock;
+
+    @Autowired
+    private VoteRecordService voteRecordService;
 
     // POST /api/v1/vote/submit
     // ★ ironclad: every failure path returns structured JSON {code, message}
@@ -334,6 +338,13 @@ public class VoteController {
         }
 
         return ResponseEntity.ok(history);
+    }
+
+    // GET /api/v1/vote/record — the Votes tab on the voter's own page: votes
+    // cast, how many of the picks won, and the newest picks. Signed in only.
+    @GetMapping("/record")
+    public ResponseEntity<Map<String, Object>> getVoteRecord() {
+        return ResponseEntity.ok(voteRecordService.record(SecurityUtils.getAuthenticatedUserId()));
     }
 
     // GET /api/v1/vote/ballot — the Vote tab's "Your ballot" (Dec 2026).

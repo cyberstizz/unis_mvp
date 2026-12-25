@@ -143,7 +143,8 @@ public class EarningsService {
                        (SELECT COUNT(*) FROM song_plays sp
                          WHERE sp.user_id = r.referred_id AND sp.played_at >= ?) AS plays_this_month,
                        (SELECT COALESCE(SUM(l.amount), 0) FROM earnings_ledger l
-                         WHERE l.user_id = ? AND l.source_user_id = r.referred_id AND l.stream = 'referral_1') AS earned
+                         WHERE l.user_id = ? AND l.source_user_id = r.referred_id AND l.stream = 'referral_1') AS earned,
+                       (SELECT COUNT(*) FROM referrals r2 WHERE r2.referrer_id = r.referred_id) AS brought
                 FROM referrals r
                 JOIN users u ON u.user_id = r.referred_id
                 WHERE r.referrer_id = ?
@@ -156,6 +157,7 @@ public class EarningsService {
             entry.put("leftUnis", rs.getBoolean("left_unis"));
             entry.put("playsThisMonth", rs.getLong("plays_this_month"));
             entry.put("earnings", money(rs.getBigDecimal("earned")));
+            entry.put("brought", rs.getLong("brought"));   // people they invited themselves
             return entry;
         }, since, userId, userId);
     }
