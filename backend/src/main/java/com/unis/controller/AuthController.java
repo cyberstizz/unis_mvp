@@ -174,8 +174,6 @@ public class AuthController {
                     long regionCount = preRegistrationRepository
                         .countByStateCodeAndMetroRegion(pr.getStateCode(), pr.getMetroRegion());
 
-                    int threshold = com.unis.service.PreRegistrationService.thresholdForRegion(pr.getMetroRegion());
-
                     Map<String, Object> response = new LinkedHashMap<>();
                     response.put("waitlist", true);
                     response.put("username", pr.getUsername());
@@ -183,8 +181,8 @@ public class AuthController {
                     response.put("metroRegion", pr.getMetroRegion());
                     response.put("stateCode", pr.getStateCode());
                     response.put("stateName", pr.getStateName());
-                    response.put("regionSignupCount", regionCount);
-                    response.put("regionThreshold", threshold);
+                    response.put("regionSignupCount", com.unis.service.PreRegistrationService.publicCount(regionCount));
+                    response.put("regionThreshold", com.unis.service.PreRegistrationService.OPENS_AT);
                     response.put("message", "Your region isn't active yet. Share your referral code to unlock it faster!");
 
                     return ResponseEntity.status(403).body(response);

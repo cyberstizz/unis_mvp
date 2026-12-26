@@ -35,6 +35,9 @@ public class WaitlistController {
     @Autowired
     private com.unis.service.ZipPlaces zipPlaces;
 
+    @Autowired
+    private com.unis.service.WaitlistAreas waitlistAreas;
+
     // ═══════════════════════════════════════════════════════
     //  PUBLIC ENDPOINTS (no auth required)
     // ═══════════════════════════════════════════════════════
@@ -66,13 +69,23 @@ public class WaitlistController {
 
     /**
      * GET /v1/waitlist/zip/{zip}
-     * The Unis area a ZIP is in: { zipCode, stateCode, stateName, name, open }.
+     * The Unis area a ZIP is in: { zipCode, stateCode, stateName, name, open,
+     * chain }. chain is the way down the map to it, state first (ZipPlaces.chain).
      * 404 when there's no such ZIP.
      */
     @GetMapping("/api/v1/waitlist/zip/{zip}")
     public ResponseEntity<?> zip(@PathVariable String zip) {
         return zipPlaces.find(zip)
-                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .<ResponseEntity<?>>map(p -> {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("zipCode", p.zipCode());
+                    out.put("stateCode", p.stateCode());
+                    out.put("stateName", p.stateName());
+                    out.put("name", p.name());
+                    out.put("open", p.open());
+                    out.put("chain", zipPlaces.chain(p));
+                    return ResponseEntity.ok(out);
+                })
                 .orElse(ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(Map.of("error", "We don't know that ZIP code.")));
     }
@@ -121,14 +134,24 @@ public class WaitlistController {
 
     /**
      * GET /v1/waitlist/region-progress?state={XX}&metro={region}
-     * Check how close a region is to activation. Public so the
-     * confirmation screen can show "247 of 500 signed up!"
+     * How close an area is to opening. signupCount and progressPercent are null
+     * until the area reaches 100 sign-ups; the pages say "Under 100".
      */
     @GetMapping("/api/v1/waitlist/region-progress")
     public ResponseEntity<?> regionProgress(
             @RequestParam String state,
             @RequestParam String metro) {
         return ResponseEntity.ok(preRegService.getRegionProgress(state, metro));
+    }
+
+    /**
+     * GET /v1/waitlist/areas
+     * Sign-up counts for the map on /waitlist (WaitlistAreas). Nothing under
+     * 100 is ever in the answer.
+     */
+    @GetMapping("/api/v1/waitlist/areas")
+    public ResponseEntity<?> areas() {
+        return ResponseEntity.ok(waitlistAreas.snapshot());
     }
 
     // ═══════════════════════════════════════════════════════

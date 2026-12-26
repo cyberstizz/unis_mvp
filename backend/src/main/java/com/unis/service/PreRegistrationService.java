@@ -30,40 +30,24 @@ public class PreRegistrationService {
     @Autowired
     private ReferralCodeService referralCodeService;
 
-    // ─── Major metro threshold tiers ───
-    // In production, pull these from jurisdiction_activation_thresholds table
-    private static final Set<String> MAJOR_METROS = Set.of(
-        "Los Angeles", "Chicago", "Atlanta",
-        "Houston", "Miami", "Dallas",
-        "Phoenix", "Philadelphia", "San Francisco",
-        "Seattle", "Boston", "Denver",
-        "Detroit", "Minneapolis", "Washington DC"
-    );
-
-    private static final Set<String> MID_MARKETS = Set.of(
-        "Nashville", "Memphis", "New Orleans",
-        "Charlotte", "Las Vegas", "Austin",
-        "Portland", "San Antonio", "San Diego",
-        "Tampa", "Orlando", "Sacramento",
-        "Kansas City", "Columbus", "St. Louis",
-        "Baltimore", "Milwaukee", "Indianapolis",
-        "Cleveland", "Pittsburgh"
-    );
-
     /**
-     * How many sign-ups a city needs to open. The one copy of this rule:
-     * AuthController and VisitorService read it from here (AuthController used
-     * to keep its own list, which could drift). The /waitlist page and the help
-     * center quote the same three numbers.
+     * How many sign-ups any area needs before it can open: the same number
+     * everywhere. The one copy of this rule on the server; the web app's copy is
+     * utils/waitlistCount.js.
      */
-    public static int thresholdForRegion(String metroRegion) {
-        if (MAJOR_METROS.contains(metroRegion)) return 1000;
-        if (MID_MARKETS.contains(metroRegion)) return 500;
-        return 250;
+    public static final int OPENS_AT = 1000;
+
+    /** Below this, no public answer gives the count. The pages say "Under 100". */
+    public static final int SHOWN_FROM = 100;
+
+    /** The count as the public may see it: null until it reaches SHOWN_FROM. */
+    public static Long publicCount(long count) {
+        return count >= SHOWN_FROM ? count : null;
     }
 
-    private int getThresholdForRegion(String metroRegion) {
-        return thresholdForRegion(metroRegion);
+    /** Share of the way to opening, 0 to 100 with one decimal. */
+    private static double percentOf(long count) {
+        return Math.min(100.0, Math.round((count * 1000.0) / OPENS_AT) / 10.0);
     }
 
     // ─── Register ───
@@ -137,19 +121,19 @@ public class PreRegistrationService {
         return referralCodeService.lookup(code, null);
     }
 
-    // ─── Region progress for a specific state+metro ───
+    // ─── Region progress for a specific state+metro (public) ───
     public Map<String, Object> getRegionProgress(String stateCode, String metroRegion) {
         long count = preRegRepo.countByStateCodeAndMetroRegion(stateCode, metroRegion);
-        int threshold = getThresholdForRegion(metroRegion);
-        double percent = Math.min(100.0, (count * 100.0) / threshold);
+        Long shown = publicCount(count);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("stateCode", stateCode);
         result.put("metroRegion", metroRegion);
-        result.put("signupCount", count);
-        result.put("threshold", threshold);
-        result.put("progressPercent", Math.round(percent * 10.0) / 10.0);
-        result.put("readyToActivate", count >= threshold);
+        result.put("signupCount", shown);           // null: "Under 100"
+        result.put("shownFrom", SHOWN_FROM);
+        result.put("threshold", OPENS_AT);
+        result.put("progressPercent", shown == null ? null : percentOf(count));
+        result.put("readyToActivate", count >= OPENS_AT);
         return result;
     }
 
@@ -179,11 +163,9 @@ public class PreRegistrationService {
             m.put("stateName", row[1]);
             m.put("metroRegion", row[2]);
             m.put("count", ((Number) row[3]).longValue());
-            String metro = (String) row[2];
-            int threshold = getThresholdForRegion(metro);
             long cnt = ((Number) row[3]).longValue();
-            m.put("threshold", threshold);
-            m.put("progressPercent", Math.round((cnt * 1000.0) / threshold) / 10.0);
+            m.put("threshold", OPENS_AT);
+            m.put("progressPercent", Math.round((cnt * 1000.0) / OPENS_AT) / 10.0);
             return m;
         }).collect(Collectors.toList());
         overview.put("topRegions", regionList);
@@ -261,10 +243,10 @@ public class PreRegistrationService {
 
         // Attach region progress
         long count = preRegRepo.countByStateCodeAndMetroRegion(entity.getStateCode(), entity.getMetroRegion());
-        int threshold = getThresholdForRegion(entity.getMetroRegion());
-        r.setRegionSignupCount(count);
-        r.setRegionThreshold(threshold);
-        r.setRegionProgressPercent(Math.min(100.0, Math.round((count * 1000.0) / threshold) / 10.0));
+        Long shown = publicCount(count);
+        r.setRegionSignupCount(shown);
+        r.setRegionThreshold(OPENS_AT);
+        r.setRegionProgressPercent(shown == null ? null : percentOf(count));
 
         return r;
     }

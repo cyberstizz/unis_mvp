@@ -40,7 +40,7 @@ import java.util.UUID;
  *           (RankingService, TerritoryRankService)
  *
  * The pre_registrations row stays: it's what counts each city toward its
- * opening number (1,000 / 500 / 250) and what the admin waitlist page reads.
+ * opening number (1,000 everywhere) and what the admin waitlist page reads.
  *
  * THE SWITCH (Railway variables, no code change):
  *   UNIS_VISITORS_MODE       open (default) | list_only
@@ -282,8 +282,9 @@ public class VisitorService {
         body.put("metroRegion", city);
         body.put("stateCode", state);
         body.put("stateName", u.getVisitorStateName());
-        body.put("regionSignupCount", state == null || city == null ? 0 : preRegRepo.countByStateCodeAndMetroRegion(state, city));
-        body.put("regionThreshold", PreRegistrationService.thresholdForRegion(city));
+        body.put("regionSignupCount", state == null || city == null ? null
+                : PreRegistrationService.publicCount(preRegRepo.countByStateCodeAndMetroRegion(state, city)));
+        body.put("regionThreshold", PreRegistrationService.OPENS_AT);
         body.put("message", "We're letting out-of-town visitors in a few at a time right now. "
                 + "Your username and your spot are held, and we'll email you the moment you're in.");
         return body;

@@ -10,6 +10,8 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -111,6 +113,35 @@ public class ZipPlaces {
           + "JOIN jurisdictions s ON j.path LIKE '%' || s.jurisdiction_id::text || '%' "
           + "WHERE j.voting_enabled = TRUE AND lower(j.name) = lower(?) AND s.name = ?)",
             Boolean.class, area, stateName));
+    }
+
+    /**
+     * The way down the map to a place: its state first, the place itself last,
+     * each { jurisdictionId, name }. Only the state when the map has no such area
+     * yet, and empty when it doesn't have the state either.
+     */
+    public List<Map<String, Object>> chain(Place place) {
+        List<Map<String, Object>> way = jdbc.query(
+            "SELECT a.jurisdiction_id, a.name FROM jurisdictions a "
+          + "JOIN (SELECT j.path FROM jurisdictions j "
+          + "      JOIN jurisdictions s ON j.path LIKE '%' || s.jurisdiction_id::text || '%' "
+          + "      WHERE lower(j.name) = lower(?) AND s.name = ? AND j.jurisdiction_id <> s.jurisdiction_id "
+          + "      ORDER BY j.depth LIMIT 1) t ON t.path LIKE '%' || a.jurisdiction_id::text || '%' "
+          + "WHERE a.parent_jurisdiction_id IS NOT NULL ORDER BY a.depth",
+            (rs, i) -> step(rs.getString(1), rs.getString(2)), place.name(), place.stateName());
+        if (!way.isEmpty()) return way;
+        return jdbc.query(
+            "SELECT s.jurisdiction_id, s.name FROM jurisdictions s "
+          + "JOIN jurisdictions u ON u.jurisdiction_id = s.parent_jurisdiction_id "
+          + "WHERE u.parent_jurisdiction_id IS NULL AND s.name = ? LIMIT 1",
+            (rs, i) -> step(rs.getString(1), rs.getString(2)), place.stateName());
+    }
+
+    private static Map<String, Object> step(String id, String name) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("jurisdictionId", id);
+        m.put("name", name);
+        return m;
     }
 
     private static Map<String, String[]> load() {
