@@ -38,6 +38,10 @@ public class PreRegistration {
     @Column(name = "city_freetext", length = 150)
     private String cityFreetext;
 
+    /** Home ZIP, from December 26 2026 on. Null for earlier entries. */
+    @Column(name = "zip_code", length = 5)
+    private String zipCode;
+
     @Column(name = "referral_code", nullable = false, unique = true, length = 20)
     private String referralCode;
 
@@ -68,6 +72,8 @@ public class PreRegistration {
     }
 
     // Getters and Setters
+    public String getZipCode() { return zipCode; }
+    public void setZipCode(String zipCode) { this.zipCode = zipCode; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

@@ -14,6 +14,7 @@ public class PreRegistrationRequest {
     private String metroRegion;    // "Greater Los Angeles" or "Other"
     private String cityFreetext;   // only if metroRegion == "Other"
     private String referredByCode; // required referral code
+    private String zipCode;        // decides the state and area on the server
     private LocalDate dateOfBirth; // required for new sign-ups (visitor accounts can message people)
 
     public String getEmail() { return email; }
@@ -45,6 +46,9 @@ public class PreRegistrationRequest {
 
     public String getReferredByCode() { return referredByCode; }
     public void setReferredByCode(String referredByCode) { this.referredByCode = referredByCode; }
+
+    public String getZipCode() { return zipCode; }
+    public void setZipCode(String zipCode) { this.zipCode = zipCode; }
 
     public LocalDate getDateOfBirth() { return dateOfBirth; }
     public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }

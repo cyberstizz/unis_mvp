@@ -73,6 +73,7 @@ public class VisitorService {
     private final UserService userService;
     private final EmailService email;
     private final JdbcTemplate jdbc;
+    private final ZipPlaces zipPlaces;
 
     @Value("${unis.visitors.mode:open}")
     private String mode;
@@ -84,12 +85,14 @@ public class VisitorService {
     private String appBaseUrl;
 
     public VisitorService(PreRegistrationService preRegService, PreRegistrationRepository preRegRepo,
-                          UserService userService, EmailService email, JdbcTemplate jdbc) {
+                          UserService userService, EmailService email, JdbcTemplate jdbc,
+                          ZipPlaces zipPlaces) {
         this.preRegService = preRegService;
         this.preRegRepo = preRegRepo;
         this.userService = userService;
         this.email = email;
         this.jdbc = jdbc;
+        this.zipPlaces = zipPlaces;
     }
 
     /** A finished sign-up: what the form shows, and the new account (for the verification email). */
@@ -115,8 +118,23 @@ public class VisitorService {
         if (req.getPassword().length() < 8) {
             throw new IllegalArgumentException("Password must be at least 8 characters.");
         }
+        // The ZIP decides the state and area, whatever else the form sent. A page
+        // opened before this change still sends a state and city instead.
+        if (!blank(req.getZipCode())) {
+            ZipPlaces.Place place = zipPlaces.find(req.getZipCode()).orElseThrow(() ->
+                new IllegalArgumentException("We don't know that ZIP code. Check it and try again."));
+            if (place.open()) {
+                throw new IllegalArgumentException(place.name()
+                    + " is open. Sign up as a resident and vote in its races.");
+            }
+            req.setZipCode(place.zipCode());
+            req.setStateCode(place.stateCode());
+            req.setStateName(place.stateName());
+            req.setMetroRegion(place.name());
+            req.setCityFreetext(null);
+        }
         if (blank(req.getStateCode()) || blank(req.getStateName()) || blank(req.getMetroRegion())) {
-            throw new IllegalArgumentException("Please pick your state and city.");
+            throw new IllegalArgumentException("Please enter your ZIP code.");
         }
         if (req.getDateOfBirth() == null) {
             throw new IllegalArgumentException("Please enter your date of birth.");
@@ -139,6 +157,7 @@ public class VisitorService {
                 .role("ARTIST".equalsIgnoreCase(req.getUserType()) ? User.Role.artist : User.Role.listener)
                 .build();
         account.setDateOfBirth(req.getDateOfBirth());
+        account.setZipCode(req.getZipCode());
         markVisitor(account, resp.getStateCode(), resp.getStateName(), resp.getMetroRegion(), held);
 
         User saved;
@@ -180,6 +199,7 @@ public class VisitorService {
                 .passwordHash(password)                   // hashed in UserService.register
                 .role("ARTIST".equalsIgnoreCase(entry.getUserType()) ? User.Role.artist : User.Role.listener)
                 .build();
+        account.setZipCode(entry.getZipCode());
         markVisitor(account, entry.getStateCode(), entry.getStateName(), entry.getMetroRegion(), held);
         try {
             User saved = userService.register(account, null, entry.getReferredBy());

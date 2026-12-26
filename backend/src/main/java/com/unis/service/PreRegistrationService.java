@@ -35,7 +35,7 @@ public class PreRegistrationService {
     private static final Set<String> MAJOR_METROS = Set.of(
         "Los Angeles", "Chicago", "Atlanta",
         "Houston", "Miami", "Dallas",
-        "Phoenix", "Philadelphia", "San Francisco Bay Area",
+        "Phoenix", "Philadelphia", "San Francisco",
         "Seattle", "Boston", "Denver",
         "Detroit", "Minneapolis", "Washington DC"
     );
@@ -117,6 +117,7 @@ public class PreRegistrationService {
             entity.setMetroRegion(metro);
         }
 
+        entity.setZipCode(req.getZipCode());
         entity.setReferredBy(referrer.code());
 
         // Generate unique referral code: UNIS-XXXXXX

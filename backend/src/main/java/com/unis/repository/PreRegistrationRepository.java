@@ -36,11 +36,11 @@ public interface PreRegistrationRepository extends JpaRepository<PreRegistration
            "GROUP BY p.stateCode, p.metroRegion ORDER BY cnt DESC")
     List<Object[]> findRegionCounts();
 
-    // ─── Top 10 regions ───
+    // ─── Every area with sign-ups, most first (the admin page) ───
     @Query(value = "SELECT state_code, state_name, metro_region, COUNT(*) as cnt " +
                    "FROM pre_registrations WHERE converted = false " +
                    "GROUP BY state_code, state_name, metro_region " +
-                   "ORDER BY cnt DESC LIMIT 10", nativeQuery = true)
+                   "ORDER BY cnt DESC LIMIT 500", nativeQuery = true)
     List<Object[]> findTopRegions();
 
     // ─── Daily signup trend (last N days) ───

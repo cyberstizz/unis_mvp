@@ -32,6 +32,9 @@ public class WaitlistController {
     @Autowired
     private HomeAreaService homeAreaService;
 
+    @Autowired
+    private com.unis.service.ZipPlaces zipPlaces;
+
     // ═══════════════════════════════════════════════════════
     //  PUBLIC ENDPOINTS (no auth required)
     // ═══════════════════════════════════════════════════════
@@ -59,6 +62,19 @@ public class WaitlistController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
+    }
+
+    /**
+     * GET /v1/waitlist/zip/{zip}
+     * The Unis area a ZIP is in: { zipCode, stateCode, stateName, name, open }.
+     * 404 when there's no such ZIP.
+     */
+    @GetMapping("/api/v1/waitlist/zip/{zip}")
+    public ResponseEntity<?> zip(@PathVariable String zip) {
+        return zipPlaces.find(zip)
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElse(ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(Map.of("error", "We don't know that ZIP code.")));
     }
 
     /**
