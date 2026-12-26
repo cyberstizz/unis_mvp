@@ -317,6 +317,11 @@ public class User {
     @Column(name = "visitor_released_at")
     private LocalDateTime visitorReleasedAt;
 
+    /** Home ZIP. Private: decides the home area, never shown to anyone. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "zip_code", length = 5)
+    private String zipCode;
+
     /** When a Harlem sign-up ticked "I live in ..." on the sign-up honesty check. */
     @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(name = "home_attested_at")

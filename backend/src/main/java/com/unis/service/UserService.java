@@ -1100,6 +1100,7 @@ public class UserService {
         user.setYoutubeUrl(null);
         user.setContactEmail(null);
         user.setGender(null);
+        user.setZipCode(null);
         user.setDateOfBirth(null);
         user.setEmailNotifications(false);
         user.setSupportedArtistId(null);

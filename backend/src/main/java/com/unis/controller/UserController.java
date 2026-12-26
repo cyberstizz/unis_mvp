@@ -2,6 +2,7 @@ package com.unis.controller;
 
 import com.unis.dto.UserDto;
 import com.unis.dto.ProfileSummaryDto;
+import com.unis.util.HarlemZips;
 import com.unis.util.SecurityUtils;
 import com.unis.dto.RegisterResponse;
 import com.unis.service.EmailService;
@@ -175,6 +176,18 @@ public class UserController {
         // today). Everyone else joins as a visitor through the waitlist form.
         userService.requireOpenSignupArea(jurisdiction);
         user.setJurisdiction(jurisdiction);
+        // Not required, so an app build that doesn't ask for it still works.
+        if (dto.getZipCode() != null && !dto.getZipCode().isBlank()) {
+            String zip = HarlemZips.clean(dto.getZipCode());
+            if (zip == null) {
+                throw new RuntimeException("Enter your 5-digit ZIP code.");
+            }
+            if (!HarlemZips.fits(zip, jurisdiction.getName())) {
+                throw new RuntimeException("ZIP code " + zip + " isn't in " + jurisdiction.getName()
+                    + ". Go back and check your area.");
+            }
+            user.setZipCode(zip);
+        }
         // The honesty check on the sign-up's "Your Hood" step. Recorded when
         // sent; not required, so an app build without the check still works.
         if (Boolean.TRUE.equals(dto.getHomeAttested())) {
@@ -426,6 +439,46 @@ public class UserController {
         if (optUser.isEmpty() || optUser.get().getDefaultSongId() == null) return ResponseEntity.notFound().build();
         Optional<Song> optSong = songRepository.findById(optUser.get().getDefaultSongId());
         return optSong.map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+    }
+
+    // GET /api/v1/users/me/zip
+    // Should the app ask this member for their home ZIP? True only for members
+    // with a home area who joined before sign-up asked. The ZIP isn't returned.
+    @GetMapping("/me/zip")
+    public ResponseEntity<?> needsZip() {
+        UUID userId;
+        try {
+            userId = SecurityUtils.getAuthenticatedUserId();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Not authenticated"));
+        }
+        boolean needed = userRepository.findById(userId)
+            .map(u -> u.getJurisdiction() != null && u.getZipCode() == null)
+            .orElse(false);
+        return ResponseEntity.ok(Map.of("needed", needed));
+    }
+
+    // PUT /api/v1/users/me/zip  { "zipCode": "10027" }
+    // Saved once, as given. It never changes the home area.
+    @PutMapping("/me/zip")
+    public ResponseEntity<?> saveZip(@RequestBody Map<String, String> body) {
+        UUID userId;
+        try {
+            userId = SecurityUtils.getAuthenticatedUserId();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Not authenticated"));
+        }
+        String zip = HarlemZips.clean(body == null ? null : body.get("zipCode"));
+        if (zip == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Enter your 5-digit ZIP code."));
+        }
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) return ResponseEntity.notFound().build();
+        if (user.getZipCode() == null) {
+            user.setZipCode(zip);
+            userRepository.save(user);
+        }
+        return ResponseEntity.ok(Map.of("saved", true));
     }
 
     // GET /api/v1/users/me/deletion-check
