@@ -107,6 +107,7 @@ public class MessagingService {
     private final ModerationActionRepository moderationActionRepository;
     private final PresenceService presenceService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final UserReportService userReportService;
 
     public MessagingService(ConversationRepository conversationRepository,
                             MessageRepository messageRepository,
@@ -118,7 +119,8 @@ public class MessagingService {
                             UserRepository userRepository,
                             ModerationActionRepository moderationActionRepository,
                             PresenceService presenceService,
-                            SimpMessagingTemplate messagingTemplate) {
+                            SimpMessagingTemplate messagingTemplate,
+                            UserReportService userReportService) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.messageReactionRepository = messageReactionRepository;
@@ -130,6 +132,7 @@ public class MessagingService {
         this.moderationActionRepository = moderationActionRepository;
         this.presenceService = presenceService;
         this.messagingTemplate = messagingTemplate;
+        this.userReportService = userReportService;
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -569,10 +572,12 @@ public class MessagingService {
         userBlockRepository.deleteByBlockerIdAndBlockedId(blockerId, blockedId);
     }
 
-    /** Files a report into the existing moderation_actions pipeline. */
+    /** Files a report: into the staff queue (UserReportService) and the audit log. */
     @Transactional
     public void reportUser(UUID reporterId, UUID reportedUserId, String reason, String messageId) {
         User reporter = requireUser(reporterId);
+        requireUser(reportedUserId);
+        userReportService.file(reporterId, reportedUserId, reason);
         moderationActionRepository.save(ModerationAction.builder()
                 .performedBy(reporter)
                 .actionType("message_report")

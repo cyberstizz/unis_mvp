@@ -106,6 +106,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/admin/analytics/**").hasRole("MODERATOR")
                 .requestMatchers(HttpMethod.GET, "/api/v1/admin/dmca/**").hasRole("MODERATOR")
                 .requestMatchers("/api/v1/admin/comments/**").hasRole("MODERATOR")
+                .requestMatchers("/api/v1/admin/reports/**").hasRole("MODERATOR")
 
                 // ===== METRICS =====
                 // Reading metrics: admins (via the catch-all below). Recomputing
