@@ -19,6 +19,10 @@ import java.util.UUID;
  *   lastMessageMine      the latest message is the viewer's ("You:" prefix)
  *   lastMessageSeen      ...and the other person has read it (mutual receipts)
  *   pinnedAt             when the viewer pinned it, or null (Nov 2026; private to the viewer)
+ *   lastSongId/Title/ArtworkUrl  the song in the latest message, when that message shared one and the
+ *                        song is still up; otherwise null (Dec 2026, the inbox's song tag)
+ *
+ * otherUsername holds the name people see: the artist name if set, otherwise the username.
  */
 public record ConversationView(
         UUID id,
@@ -37,5 +41,8 @@ public record ConversationView(
         boolean otherOnline,
         boolean lastMessageMine,
         boolean lastMessageSeen,
-        LocalDateTime pinnedAt
+        LocalDateTime pinnedAt,
+        UUID lastSongId,
+        String lastSongTitle,
+        String lastSongArtworkUrl
 ) {}

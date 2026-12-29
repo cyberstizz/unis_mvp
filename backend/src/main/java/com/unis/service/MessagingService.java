@@ -3,12 +3,14 @@ package com.unis.service;
 import com.unis.dto.ConversationView;
 import com.unis.dto.MessageSettingsView;
 import com.unis.dto.MessageView;
+import com.unis.dto.NearbyPerson;
 import com.unis.entity.Conversation;
 import com.unis.entity.ConversationStatus;
 import com.unis.entity.Message;
 import com.unis.entity.MessagePrivacy;
 import com.unis.entity.MessageReaction;
 import com.unis.entity.ModerationAction;
+import com.unis.entity.Song;
 import com.unis.entity.User;
 import com.unis.entity.UserBlock;
 import com.unis.repository.ConversationRepository;
@@ -16,6 +18,7 @@ import com.unis.repository.FollowRepository;
 import com.unis.repository.MessageReactionRepository;
 import com.unis.repository.MessageRepository;
 import com.unis.repository.ModerationActionRepository;
+import com.unis.repository.SongRepository;
 import com.unis.repository.SupportPaymentRepository;
 import com.unis.repository.SupporterRepository;
 import com.unis.repository.UserBlockRepository;
@@ -26,6 +29,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -79,6 +83,10 @@ public class MessagingService {
     /** How many chats one person can pin to the top of their inbox. */
     public static final int MAX_PINNED = 3;
 
+    /** The circles at the top of Messages only ever introduce adults to adults. */
+    public static final int NEARBY_MIN_AGE = 18;
+    private static final int NEARBY_MAX = 20;
+
     /** One reaction per person per message, from this set: ❤️ 🔥 😂 😮 😢 👏 */
     public static final List<String> REACTIONS = List.of(
             "❤️", "🔥", "😂", "😮", "😢", "👏");
@@ -108,6 +116,7 @@ public class MessagingService {
     private final PresenceService presenceService;
     private final SimpMessagingTemplate messagingTemplate;
     private final UserReportService userReportService;
+    private final SongRepository songRepository;
 
     public MessagingService(ConversationRepository conversationRepository,
                             MessageRepository messageRepository,
@@ -120,7 +129,8 @@ public class MessagingService {
                             ModerationActionRepository moderationActionRepository,
                             PresenceService presenceService,
                             SimpMessagingTemplate messagingTemplate,
-                            UserReportService userReportService) {
+                            UserReportService userReportService,
+                            SongRepository songRepository) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.messageReactionRepository = messageReactionRepository;
@@ -133,6 +143,7 @@ public class MessagingService {
         this.presenceService = presenceService;
         this.messagingTemplate = messagingTemplate;
         this.userReportService = userReportService;
+        this.songRepository = songRepository;
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -251,6 +262,28 @@ public class MessagingService {
             out.add(toConversationView(c, viewer, rowLane));
         }
         return out;
+    }
+
+    /**
+     * Random people from the viewer's own area, for the circles at the top of
+     * Messages. The rules for who can appear are on
+     * {@link UserRepository#findRandomNearby}. Someone under 18 gets no
+     * suggestions at all, and neither does a visitor (they have no area yet).
+     */
+    @Transactional(readOnly = true)
+    public List<NearbyPerson> nearbyPeople(UUID viewerId, int limit) {
+        User viewer = requireUser(viewerId);
+        LocalDate bornBefore = LocalDate.now().minusYears(NEARBY_MIN_AGE);
+        boolean minor = viewer.getDateOfBirth() != null && viewer.getDateOfBirth().isAfter(bornBefore);
+        if (minor || viewer.getJurisdiction() == null) return List.of();
+
+        int size = Math.max(1, Math.min(limit, NEARBY_MAX));
+        return userRepository
+                .findRandomNearby(viewerId, viewer.getJurisdiction().getJurisdictionId(), bornBefore, size)
+                .stream()
+                .map(u -> new NearbyPerson(u.getUserId(), u.shownName(), u.getPhotoUrl(),
+                        u.getRole() != null ? u.getRole().name() : null))
+                .toList();
     }
 
     /**
@@ -492,7 +525,7 @@ public class MessagingService {
             User u = userRepository.findById(b.getBlockedId()).orElse(null);
             blocked.add(new MessageSettingsView.Blocked(
                     b.getBlockedId(),
-                    u != null ? u.getUsername() : null,
+                    u != null ? u.shownName() : null,
                     u != null ? u.getPhotoUrl() : null,
                     b.getCreatedAt()));
         }
@@ -677,7 +710,7 @@ public class MessagingService {
         boolean otherSupportsMe = false, online = false;
         User other = userRepository.findById(otherId).orElse(null);
         if (other != null) {
-            username = other.getUsername();
+            username = other.shownName();
             photoUrl = other.getPhotoUrl();
             role = other.getRole() != null ? other.getRole().name() : null;
             place = other.getJurisdiction() != null ? other.getJurisdiction().getName() : null;
@@ -690,13 +723,21 @@ public class MessagingService {
         boolean lastSeen = lastMine && last.getReadAt() != null
                 && c.getStatus() == ConversationStatus.ACCEPTED && receiptsOn(viewer);
 
+        // The inbox's song tag: only for a song that's still up.
+        Song song = last != null && last.getSharedSongId() != null
+                ? songRepository.findById(last.getSharedSongId()).filter(s -> s.getDeletedAt() == null).orElse(null)
+                : null;
+
         return new ConversationView(c.getId(), otherId, username, photoUrl,
                 c.getLastMessagePreview(), c.getLastMessageAt(), unread,
                 lane,
                 viewerId.equals(c.getInitiatedBy()),
                 c.getStatus() == ConversationStatus.PENDING,
                 role, place, otherSupportsMe, online, lastMine, lastSeen,
-                pinnedAtFor(c, viewerId));
+                pinnedAtFor(c, viewerId),
+                song != null ? song.getSongId() : null,
+                song != null ? song.getTitle() : null,
+                song != null ? song.getArtworkUrl() : null);
     }
 
     private LocalDateTime pinnedAtFor(Conversation c, UUID viewerId) {

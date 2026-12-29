@@ -3,6 +3,7 @@ package com.unis.controller;
 import com.unis.dto.ConversationView;
 import com.unis.dto.MessageSettingsView;
 import com.unis.dto.MessageView;
+import com.unis.dto.NearbyPerson;
 import com.unis.service.MessagingService;
 import com.unis.util.SecurityUtils;
 import lombok.extern.slf4j.Slf4j;
@@ -104,6 +105,23 @@ public class MessageController {
             return ResponseEntity.ok(messagingService.summary(userId));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // PEOPLE IN YOUR AREA (the circles at the top of the inbox)
+    // GET /api/v1/messages/nearby?limit=12
+    //   → [{ userId, name, photoUrl, role }], a new random pick each time
+    // ─────────────────────────────────────────────────────────────
+    @GetMapping("/messages/nearby")
+    public ResponseEntity<?> nearby(@RequestParam(defaultValue = "12") int limit) {
+        try {
+            UUID userId = SecurityUtils.getAuthenticatedUserId();
+            List<NearbyPerson> people = messagingService.nearbyPeople(userId, limit);
+            return ResponseEntity.ok(people);
+        } catch (RuntimeException e) {
+            log.error("Nearby people for Messages failed:", e);
+            return ResponseEntity.badRequest().body(Map.of("error", "Could not load people in your area"));
         }
     }
 

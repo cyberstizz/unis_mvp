@@ -109,6 +109,38 @@ public interface UserRepository extends JpaRepository<User, UUID> {
                                                    @Param("jurisdictionIds") List<UUID> jurisdictionIds,
                                                    Pageable pageable);
 
+    /**
+     * Random people from one area for the circles at the top of Messages
+     * (MessagingService.nearbyPeople). People with a photo come first.
+     *
+     * Never returned: the viewer, deleted or held accounts, staff/test
+     * accounts, private profiles, anyone who only takes messages from people
+     * they know (or from no one), a block in either direction, anyone the
+     * viewer already has a conversation with, and anyone who isn't known to
+     * be an adult (born after :bornBefore, or no birthday on file).
+     */
+    @Query(value = "SELECT u.* FROM users u "
+         + "WHERE u.jurisdiction_id = :jurisdictionId "
+         + "AND u.user_id <> :viewerId "
+         + "AND u.deleted_at IS NULL "
+         + "AND u.visitor_held = FALSE "
+         + "AND u.exclude_from_metrics = FALSE "
+         + "AND u.public_profile = TRUE "
+         + "AND u.message_privacy = 'EVERYONE' "
+         + "AND u.date_of_birth <= :bornBefore "
+         + "AND NOT EXISTS (SELECT 1 FROM user_blocks b "
+         + "  WHERE (b.blocker_id = :viewerId AND b.blocked_id = u.user_id) "
+         + "     OR (b.blocker_id = u.user_id AND b.blocked_id = :viewerId)) "
+         + "AND NOT EXISTS (SELECT 1 FROM conversations c "
+         + "  WHERE (c.participant_one = :viewerId AND c.participant_two = u.user_id) "
+         + "     OR (c.participant_one = u.user_id AND c.participant_two = :viewerId)) "
+         + "ORDER BY (u.photo_url IS NOT NULL AND u.photo_url <> '') DESC, random() "
+         + "LIMIT :limit", nativeQuery = true)
+    List<User> findRandomNearby(@Param("viewerId") UUID viewerId,
+                                @Param("jurisdictionId") UUID jurisdictionId,
+                                @Param("bornBefore") java.time.LocalDate bornBefore,
+                                @Param("limit") int limit);
+
     java.util.Optional<User> findByUnsubscribeToken(java.util.UUID token);
     
     java.util.List<User> findByEmailNotificationsTrueAndDeletedAtIsNull();
