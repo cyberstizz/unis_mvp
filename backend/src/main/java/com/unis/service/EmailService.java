@@ -194,42 +194,43 @@ public class EmailService {
     // when email updates are off. The rendering is static so tests can read it.
 
     /**
-     * The password reset email. Without a Resend key (local dev) the link is
-     * logged instead.
+     * The password reset email. The link opens the account, so it's never
+     * written to the logs in production. Without a Resend key (local dev) it
+     * shows at DEBUG.
      */
     public void sendResetEmail(String toEmail, String username, String resetUrl, String theme) {
         String normalizedEmail = toEmail.toLowerCase();
         if (!isConfigured()) {
             log.info("=== PASSWORD RESET EMAIL (no Resend key configured) ===");
             log.info("To: {}", normalizedEmail);
-            log.info("URL: {}", resetUrl);
+            log.debug("URL: {}", resetUrl);
             log.info("========================================================");
             return;
         }
         EmailLayout.Rendered mail = resetEmail(appBaseUrl, username, resetUrl, theme);
         if (!send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "password_reset")) {
-            log.info("FALLBACK RESET URL: {}", resetUrl);
+            log.warn("[Email] action=password_reset status=not_sent (the link is never logged)");
         }
     }
 
     /**
      * The confirm-your-email email, sent at sign-up. It carries the new
      * member's own invite code (null leaves the box out): before launch nobody
-     * can sign in, so this is where they keep it. Without a Resend key (local
-     * dev) the link is logged instead.
+     * can sign in, so this is where they keep it. The link is never written to
+     * the logs in production. Without a Resend key (local dev) it shows at DEBUG.
      */
     public void sendVerificationEmail(String toEmail, String username, String verifyUrl, String referralCode, String theme) {
         String normalizedEmail = toEmail.toLowerCase();
         if (!isConfigured()) {
             log.info("=== EMAIL VERIFICATION (no Resend key configured) ===");
             log.info("To: {}", normalizedEmail);
-            log.info("URL: {}", verifyUrl);
+            log.debug("URL: {}", verifyUrl);
             log.info("=====================================================");
             return;
         }
         EmailLayout.Rendered mail = verificationEmail(appBaseUrl, normalizedEmail, username, verifyUrl, referralCode, theme);
         if (!send(normalizedEmail, mail.subject(), mail.html(), mail.text(), null, "verify_email")) {
-            log.info("FALLBACK VERIFY URL: {}", verifyUrl);
+            log.warn("[Email] action=verify_email status=not_sent (the link is never logged)");
         }
     }
 
